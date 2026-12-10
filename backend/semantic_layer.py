@@ -69,37 +69,49 @@ class SemanticLayer:
                 "left_table": "production_metrics",
                 "right_table": "shifts",
                 "join_type": "LEFT",
-                "on_condition": "production_metrics.shift_id = shifts.shift_id",
+                "on_condition": (
+                    "production_metrics.shift_id = shifts.shift_id"
+                ),
             },
             {
                 "left_table": "production_metrics",
                 "right_table": "workshops",
                 "join_type": "LEFT",
-                "on_condition": "production_metrics.workshop_id = workshops.workshop_id",
+                "on_condition": (
+                    "production_metrics.workshop_id = workshops.workshop_id"
+                ),
             },
             {
                 "left_table": "production_metrics",
                 "right_table": "lines",
                 "join_type": "LEFT",
-                "on_condition": "production_metrics.line_id = lines.line_id",
+                "on_condition": (
+                    "production_metrics.line_id = lines.line_id"
+                ),
             },
             {
                 "left_table": "production_metrics",
                 "right_table": "machines",
                 "join_type": "LEFT",
-                "on_condition": "production_metrics.machine_id = machines.machine_id",
+                "on_condition": (
+                    "production_metrics.machine_id = machines.machine_id"
+                ),
             },
             {
                 "left_table": "downtime_events",
                 "right_table": "machines",
                 "join_type": "LEFT",
-                "on_condition": "downtime_events.machine_id = machines.machine_id",
+                "on_condition": (
+                    "downtime_events.machine_id = machines.machine_id"
+                ),
             },
             {
                 "left_table": "downtime_events",
                 "right_table": "shifts",
                 "join_type": "LEFT",
-                "on_condition": "downtime_events.shift_id = shifts.shift_id",
+                "on_condition": (
+                    "downtime_events.shift_id = shifts.shift_id"
+                ),
             },
         ]
 
@@ -107,17 +119,25 @@ class SemanticLayer:
             "defect_rate_pct": {
                 "formula_sql": (
                     "ROUND(100.0 * COALESCE(SUM(defect_qty), 0) / "
-                    "NULLIF(COALESCE(SUM(actual_qty), 0) + COALESCE(SUM(defect_qty), 0), 0), 2)"
+                    "NULLIF(COALESCE(SUM(actual_qty), 0) + "
+                    "COALESCE(SUM(defect_qty), 0), 0), 2)"
                 ),
-                "description": "Доля брака (%): defect_qty / (actual_qty + defect_qty) * 100",
+                "description": (
+                    "Доля брака (%): defect_qty / "
+                    "(actual_qty + defect_qty) * 100"
+                ),
                 "unit": "%",
             },
             "plan_deviation_pct": {
                 "formula_sql": (
-                    "ROUND(100.0 * (COALESCE(SUM(actual_qty), 0) - COALESCE(SUM(planned_qty), 0)) / "
+                    "ROUND(100.0 * (COALESCE(SUM(actual_qty), 0) - "
+                    "COALESCE(SUM(planned_qty), 0)) / "
                     "NULLIF(COALESCE(SUM(planned_qty), 0), 0), 2)"
                 ),
-                "description": "Отклонение выпуска от плана (%): (actual_qty - planned_qty) / planned_qty * 100",
+                "description": (
+                    "Отклонение выпуска от плана (%): "
+                    "(actual_qty - planned_qty) / planned_qty * 100"
+                ),
                 "unit": "%",
             },
             "total_downtime_min": {
@@ -128,15 +148,32 @@ class SemanticLayer:
         }
 
         self.business_rules: list[str] = business_rules or [
-            "Доля брака: defect_qty / (actual_qty + defect_qty) * 100 с защитой NULLIF.",
-            "Отклонение от плана (%): (actual_qty - planned_qty) / planned_qty * 100.",
-            "Ночные смены фильтруются по shifts.shift_type = 'night'.",
-            "Длительные простои по умолчанию: downtime_events.duration_min > 30.",
-            "Согласованные алиасы колонок: shift_name, workshop_name, line_code, machine_code, "
-            "planned_qty, actual_qty, defect_qty, defect_rate_pct, plan_deviation_pct, downtime_min.",
+            (
+                "Доля брака: defect_qty / (actual_qty + defect_qty) * 100 "
+                "с защитой NULLIF."
+            ),
+            (
+                "Отклонение от плана (%): "
+                "(actual_qty - planned_qty) / planned_qty * 100."
+            ),
+            (
+                "Ночные смены фильтруются по shifts.shift_type = 'night'."
+            ),
+            (
+                "Длительные простои по умолчанию: "
+                "downtime_events.duration_min > 30."
+            ),
+            (
+                "Согласованные алиасы колонок: shift_name, workshop_name, "
+                "line_code, machine_code, planned_qty, actual_qty, "
+                "defect_qty, defect_rate_pct, plan_deviation_pct, "
+                "downtime_min."
+            ),
         ]
 
-    def get_schema_context(self, filters: dict[str, Any] | None = None) -> dict[str, Any]:
+    def get_schema_context(
+        self, filters: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         relevant_tables = dict(self.tables)
         relevant_relations = list(self.relations)
 
@@ -154,11 +191,14 @@ class SemanticLayer:
                 selected.update({"downtime_events", "machines"})
 
             if len(selected) > 1:
-                relevant_tables = {k: v for k, v in self.tables.items() if k in selected}
+                relevant_tables = {
+                    k: v for k, v in self.tables.items() if k in selected
+                }
                 relevant_relations = [
                     r
                     for r in self.relations
-                    if r["left_table"] in selected and r["right_table"] in selected
+                    if r["left_table"] in selected
+                    and r["right_table"] in selected
                 ]
 
         return {
@@ -166,10 +206,14 @@ class SemanticLayer:
             "relations": relevant_relations,
             "metrics": self.metrics,
             "business_rules": self.business_rules,
-            "schema_context": self._format_schema_text(relevant_tables, relevant_relations),
+            "schema_context": self._format_schema_text(
+                relevant_tables, relevant_relations
+            ),
         }
 
-    def get_schema_text(self, filters: dict[str, Any] | None = None) -> str:
+    def get_schema_text(
+        self, filters: dict[str, Any] | None = None
+    ) -> str:
         return self.get_schema_context(filters)["schema_context"]
 
     def _format_schema_text(
@@ -183,14 +227,20 @@ class SemanticLayer:
 
         lines.append("RELATIONS:")
         for rel in relations:
-            lines.append(f"- {rel['left_table']} {rel['join_type']} JOIN {rel['right_table']} ON {rel['on_condition']}")
+            lines.append(
+                f"- {rel['left_table']} {rel['join_type']} JOIN "
+                f"{rel['right_table']} ON {rel['on_condition']}"
+            )
 
         lines.append("METRICS:")
         for name, meta in self.metrics.items():
-            lines.append(f"- {name}: {meta['formula_sql']} -- {meta['description']}")
+            lines.append(
+                f"- {name}: {meta['formula_sql']} "
+                f"-- {meta['description']}"
+            )
 
         lines.append("BUSINESS RULES:")
         for rule in self.business_rules:
             lines.append(f"- {rule}")
 
-        return "".join(lines)
+        return "\n".join(lines)
