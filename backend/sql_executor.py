@@ -11,54 +11,60 @@ class SqlExecutor:
         mock_rows: list[dict[str, Any]] | None = None,
     ) -> None:
         self.db_connection_factory = db_connection_factory
-        self.mock_rows: list[dict[str, Any]] = mock_rows if mock_rows is not None else [
-            {
-                "shift_name": "Смена 1",
-                "workshop_name": "Участок А",
-                "machine_code": "S-101",
-                "planned_qty": 1000,
-                "actual_qty": 960,
-                "defect_qty": 40,
-                "defect_rate_pct": 4.0,
-                "plan_deviation_pct": -4.0,
-                "downtime_min": 15,
-            },
-            {
-                "shift_name": "Смена 2",
-                "workshop_name": "Участок А",
-                "machine_code": "S-102",
-                "planned_qty": 1000,
-                "actual_qty": 720,
-                "defect_qty": 137,
-                "defect_rate_pct": 15.99,
-                "plan_deviation_pct": -28.0,
-                "downtime_min": 65,
-            },
-            {
-                "shift_name": "Смена 3",
-                "workshop_name": "Участок Б",
-                "machine_code": "S-201",
-                "planned_qty": 900,
-                "actual_qty": 880,
-                "defect_qty": 27,
-                "defect_rate_pct": 2.98,
-                "plan_deviation_pct": -2.22,
-                "downtime_min": 10,
-            },
-            {
-                "shift_name": "Смена 4",
-                "workshop_name": "Участок Б",
-                "machine_code": "S-204",
-                "planned_qty": 900,
-                "actual_qty": 693,
-                "defect_qty": 103,
-                "defect_rate_pct": 12.94,
-                "plan_deviation_pct": -23.0,
-                "downtime_min": 50,
-            },
-        ]
+        self.mock_rows: list[dict[str, Any]] = (
+            mock_rows
+            if mock_rows is not None
+            else [
+                {
+                    "shift_name": "Смена 1",
+                    "workshop_name": "Участок А",
+                    "machine_code": "S-101",
+                    "planned_qty": 1000,
+                    "actual_qty": 960,
+                    "defect_qty": 40,
+                    "defect_rate_pct": 4.0,
+                    "plan_deviation_pct": -4.0,
+                    "downtime_min": 15,
+                },
+                {
+                    "shift_name": "Смена 2",
+                    "workshop_name": "Участок А",
+                    "machine_code": "S-102",
+                    "planned_qty": 1000,
+                    "actual_qty": 720,
+                    "defect_qty": 137,
+                    "defect_rate_pct": 15.99,
+                    "plan_deviation_pct": -28.0,
+                    "downtime_min": 65,
+                },
+                {
+                    "shift_name": "Смена 3",
+                    "workshop_name": "Участок Б",
+                    "machine_code": "S-201",
+                    "planned_qty": 900,
+                    "actual_qty": 880,
+                    "defect_qty": 27,
+                    "defect_rate_pct": 2.98,
+                    "plan_deviation_pct": -2.22,
+                    "downtime_min": 10,
+                },
+                {
+                    "shift_name": "Смена 4",
+                    "workshop_name": "Участок Б",
+                    "machine_code": "S-204",
+                    "planned_qty": 900,
+                    "actual_qty": 693,
+                    "defect_qty": 103,
+                    "defect_rate_pct": 12.94,
+                    "plan_deviation_pct": -23.0,
+                    "downtime_min": 50,
+                },
+            ]
+        )
 
-    def execute(self, sql: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    def execute(
+        self, sql: str, params: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         started = time.perf_counter()
 
         if self.db_connection_factory is not None:
@@ -67,9 +73,16 @@ class SqlExecutor:
                 with conn.cursor() as cursor:
                     cursor.execute(sql, params or {})
                     raw_rows = cursor.fetchall()
-                    col_names = [desc[0] for desc in (cursor.description or [])]
-                    rows = [r if isinstance(r, dict) else dict(zip(col_names, r)) for r in raw_rows]
-                elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
+                    col_names = [
+                        desc[0] for desc in (cursor.description or [])
+                    ]
+                    rows = [
+                        r if isinstance(r, dict) else dict(zip(col_names, r))
+                        for r in raw_rows
+                    ]
+                elapsed_ms = round(
+                    (time.perf_counter() - started) * 1000.0, 2
+                )
                 return {
                     "columns": col_names,
                     "rows": rows,
@@ -134,7 +147,12 @@ class SqlExecutor:
         for idx, row in enumerate(rows, start=1):
             scope_parts = [
                 str(row[k])
-                for k in ("shift_name", "workshop_name", "line_code", "machine_code")
+                for k in (
+                    "shift_name",
+                    "workshop_name",
+                    "line_code",
+                    "machine_code",
+                )
                 if row.get(k) not in (None, "")
             ]
             scope = f" ({', '.join(scope_parts)})" if scope_parts else ""
@@ -142,7 +160,9 @@ class SqlExecutor:
                 if col in label_map:
                     facts.append(
                         {
-                            "fact_id": f"{fact_prefix}_{result_id}_{idx}_{col}",
+                            "fact_id": (
+                                f"{fact_prefix}_{result_id}_{idx}_{col}"
+                            ),
                             "label": f"{label_map[col]}{scope}",
                             "value": val,
                             "unit": unit_map.get(col, ""),
@@ -150,7 +170,11 @@ class SqlExecutor:
                         }
                     )
 
-        notes = ("Данные получены из тестовой витрины (mock).",) if exec_result.get("is_mocked") else ()
+        notes = (
+            ("Данные получены из тестовой витрины (mock).",)
+            if exec_result.get("is_mocked")
+            else ()
+        )
         return {
             "result_id": result_id,
             "status": "ok",
