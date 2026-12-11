@@ -16,14 +16,20 @@ from backend.llm.contracts import Fact, ProviderReply, ToolCall, ToolContext, To
 from backend.rag import KnowledgeBaseService
 from backend.tools import (
     RESERVED_CONTROL_NAMES,
+    AnalyticsOutput,
     BaseTool,
     DatabaseQueryResult,
+    IncidentActionCreate,
+    IncidentActionRecord,
     KnowledgeBasePort,
+    SchemaSnapshot,
     StoredResultTable,
     ToolNotFoundError,
     ToolRegistrationError,
     ToolRegistry,
     ToolScopeError,
+    build_default_registry,
+    build_default_tools,
     fit_tool_result_to_limit,
     make_fact_id,
     make_result_id,
@@ -456,3 +462,117 @@ def test_retry_after_failure_produces_no_id_conflict_in_tool_calling_agent() -> 
     assert result.status == "ok"
     assert [entry.status for entry in result.trace] == ["failed", "ok"]
     assert result.facts[0].value == 720
+
+
+def test_build_default_tools_and_registry_configurations() -> None:
+    class _MinimalKB:
+        def search_docs(
+            self,
+            query: str,
+            top_k: int = 5,
+            filters: Any = None,
+            scope_ids: tuple[str, ...] = (),
+        ) -> Any:
+            raise NotImplementedError
+
+    class _MinimalDB:
+        def execute_query(self, sql: str, params: dict[str, Any] | None = None) -> DatabaseQueryResult:
+            return DatabaseQueryResult(columns=("a",), rows=({"a": 1},), row_count=1)
+
+        def get_schema_snapshot(self) -> SchemaSnapshot:
+            return SchemaSnapshot(tables=("production_metrics",), metrics={})
+
+    class _MinimalDBWithWriter(_MinimalDB):
+        def record_incident_action(
+            self,
+            action: IncidentActionCreate,
+            *,
+            context: ToolContext,
+        ) -> IncidentActionRecord:
+            return IncidentActionRecord(
+                action_id="ACT-1",
+                incident_id=action.incident_id,
+                machine_id=action.machine_id,
+                shift_id=action.shift_id,
+                applied_at="2026-12-12T00:00:00Z",
+                performed_by=action.performed_by,
+                action_type=action.action_type,
+                action_description=action.action_description,
+                expected_effect=action.expected_effect,
+                status="applied",
+            )
+
+    class _MinimalStore:
+        def get_result(self, result_id: str, *, context: ToolContext) -> StoredResultTable | None:
+            return None
+
+    class _MinimalAnalytics:
+        def run(
+            self,
+            operation: str,
+            *,
+            tables: dict[str, StoredResultTable],
+            parameters: dict[str, Any],
+            context: ToolContext,
+        ) -> AnalyticsOutput:
+            return AnalyticsOutput(notes=("ok",))
+
+    assert build_default_tools() == ()
+
+    with pytest.raises(ValueError, match="result_store is required"):
+        build_default_tools(analytics=_MinimalAnalytics())
+
+    kb_only = build_default_tools(kb=_MinimalKB())
+    assert [tool.name for tool in kb_only] == ["search_docs"]
+
+    db_only = build_default_tools(db=_MinimalDB())
+    assert [tool.name for tool in db_only] == [
+        "get_production_metrics",
+        "get_downtime_events",
+        "get_shop_floor_reference",
+        "get_event_timeline",
+        "describe_metric",
+        "get_open_incidents",
+    ]
+
+    db_with_writer = build_default_tools(db=_MinimalDBWithWriter())
+    assert "record_incident_action" in [tool.name for tool in db_with_writer]
+
+    full_registry = build_default_registry(
+        kb=_MinimalKB(),
+        db=_MinimalDBWithWriter(),
+        result_store=_MinimalStore(),
+        analytics=_MinimalAnalytics(),
+    )
+    assert len(full_registry) == 19
+    assert set(full_registry.names) == {
+        "search_docs",
+        "get_production_metrics",
+        "get_downtime_events",
+        "get_shop_floor_reference",
+        "get_event_timeline",
+        "describe_metric",
+        "get_open_incidents",
+        "record_incident_action",
+        "calculate_table",
+        "compare_periods",
+        "join_results",
+        "transform_table",
+        "diagnose_anomalies",
+        "detect_anomalies",
+        "forecast_shift_output",
+        "run_what_if_scenario",
+        "compare_scenarios",
+        "find_bottleneck",
+        "evaluate_action_effect",
+    }
+    specs = full_registry.list_specs(CTX)
+    assert len(specs) == 19
+    assert all(isinstance(spec, ToolSpec) for spec in specs)
+
+
+def test_backend_tools_public_exports_match_all() -> None:
+    import backend.tools as tools_pkg
+
+    for symbol in tools_pkg.__all__:
+        assert hasattr(tools_pkg, symbol), f"Missing exported symbol: {symbol}"
