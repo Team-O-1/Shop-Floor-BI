@@ -14,9 +14,19 @@ from .models import (
     RagFilters,
     RagSearchResult,
 )
+from .retriever import (
+    EmbeddingProvider,
+    HybridRetriever,
+    RetrieverConfig,
+    sanitize_text,
+)
+from .service import KnowledgeBaseService
 
 __all__ = [
     "DocType",
+    "EmbeddingProvider",
+    "HybridRetriever",
+    "KnowledgeBaseService",
     "RagChunk",
     "RagChunkMetadata",
     "RagContract",
@@ -24,8 +34,10 @@ __all__ = [
     "RagDocumentChunk",
     "RagFilters",
     "RagSearchResult",
+    "RetrieverConfig",
     "chunk_document",
     "chunk_documents",
     "load_knowledge_base",
     "parse_markdown_document",
+    "sanitize_text",
 ]
