@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -184,3 +185,137 @@ def test_chunk_document_preserves_intro_and_plain_body_without_h2() -> None:
     assert chunks[0].section_title == ""
     assert chunks[0].content == "Вводная инструкция без подзаголовков H2."
     assert chunks[0].chunk_id == "PB-PLAIN-1::sec01::01"
+
+
+def test_parse_markdown_normalizes_crlf_quotes_and_null_markers() -> None:
+    raw = (
+        "---\r\n"
+        "doc_id: 'DOC-QUOTED'\r\n"
+        'title: "Регламент с кавычками"\r\n'
+        "doc_type: equipment_manuals\r\n"
+        "machine_code: ~\r\n"
+        "line_code: 'L-A'\r\n"
+        'workshop_name: "Участок А"\r\n'
+        "shift_name: null\r\n"
+        "timestamp: 2026-12-10T11:00:00+03:00\r\n"
+        "---\r\n\r\n"
+        "# Альтернативный заголовок\r\n\r\n"
+        "## Секция\r\n"
+        "Текст после CRLF.\r\n"
+    )
+    doc = parse_markdown_document(raw, source="equipment_manuals/quoted.md")
+    assert doc.doc_id == "DOC-QUOTED"
+    assert doc.title == "Регламент с кавычками"
+    assert doc.metadata.machine_code is None
+    assert doc.metadata.line_code == "L-A"
+    assert doc.metadata.workshop_name == "Участок А"
+    assert doc.metadata.shift_name is None
+
+    chunks = chunk_document(doc)
+    assert len(chunks) == 2
+    assert chunks[0].section_title == ""
+    assert chunks[0].content == "# Альтернативный заголовок"
+    assert chunks[1].section_title == "Секция"
+    assert chunks[1].content == "Текст после CRLF."
+
+
+def test_parse_markdown_rejects_empty_body_and_invalid_timestamp() -> None:
+    empty_body = (
+        "---\n"
+        "doc_id: DOC-EMPTY\n"
+        "title: Пустой\n"
+        "doc_type: incidents_log\n"
+        "timestamp: 2026-12-10T11:00:00+03:00\n"
+        "---\n   \n"
+    )
+    with pytest.raises(ValueError, match="empty"):
+        parse_markdown_document(empty_body, source="incidents_log/empty.md")
+
+    bad_ts = (
+        "---\n"
+        "doc_id: DOC-BADTS\n"
+        "title: Плохая дата\n"
+        "doc_type: incidents_log\n"
+        "timestamp: 10-12-2026\n"
+        "---\n"
+        "## Секция\nТекст.\n"
+    )
+    with pytest.raises(ValidationError):
+        parse_markdown_document(bad_ts, source="incidents_log/badts.md")
+
+
+def test_load_knowledge_base_errors_and_duplicate_doc_id(tmp_path: Path) -> None:
+    missing = tmp_path / "missing"
+    with pytest.raises(FileNotFoundError):
+        load_knowledge_base(missing)
+
+    not_dir = tmp_path / "file.md"
+    not_dir.write_text("x", encoding="utf-8")
+    with pytest.raises(NotADirectoryError):
+        load_knowledge_base(not_dir)
+
+    dup_dir = tmp_path / "kb"
+    dup_dir.mkdir()
+    doc_text = (
+        "---\n"
+        "doc_id: DUP-1\n"
+        "title: Дубликат\n"
+        "doc_type: shop_floor_playbooks\n"
+        "timestamp: 2026-12-10T12:00:00+03:00\n"
+        "---\n"
+        "## Секция\nТекст.\n"
+    )
+    (dup_dir / "a.md").write_text(doc_text, encoding="utf-8")
+    (dup_dir / "b.md").write_text(doc_text, encoding="utf-8")
+    with pytest.raises(ValueError, match="Duplicate doc_id"):
+        load_knowledge_base(dup_dir)
+
+
+def test_chunk_document_edge_cases_and_validation() -> None:
+    doc = RagDocument(
+        doc_id="DOC-EDGE",
+        title="Граничные случаи",
+        source="shop_floor_playbooks/edge.md",
+        content="## Поток\n" + ("А" * 240),
+        metadata=_make_metadata(doc_type="shop_floor_playbooks"),
+    )
+
+    with pytest.raises(ValueError, match="max_chunk_chars"):
+        chunk_document(doc, max_chunk_chars=99)
+    with pytest.raises(ValueError, match="overlap_chars"):
+        chunk_document(doc, max_chunk_chars=120, overlap_chars=-1)
+    with pytest.raises(ValueError, match="overlap_chars"):
+        chunk_document(doc, max_chunk_chars=120, overlap_chars=120)
+
+    chunks_zero_overlap = chunk_document(doc, max_chunk_chars=100, overlap_chars=0)
+    assert [len(c.content) for c in chunks_zero_overlap] == [100, 100, 40]
+    assert "".join(c.content for c in chunks_zero_overlap) == "А" * 240
+
+    with pytest.raises(ValueError, match="Duplicate chunk_id"):
+        chunk_documents((doc, doc))
+
+
+def test_real_knowledge_base_top5_chunks_fit_tool_result_budget() -> None:
+    chunks = chunk_documents(load_knowledge_base(KB_DIR))
+    longest = sorted(chunks, key=lambda chunk: len(chunk.content), reverse=True)[:5]
+    payload = json.dumps(
+        {
+            "result_id": "search_docs_budget_check",
+            "status": "ok",
+            "kind": "knowledge",
+            "facts": [
+                {
+                    "fact_id": f"fact_{idx}",
+                    "label": f"{chunk.title} — {chunk.section_title}",
+                    "value": chunk.content,
+                    "unit": "",
+                    "source_ids": [chunk.doc_id],
+                }
+                for idx, chunk in enumerate(longest, start=1)
+            ],
+            "period": "",
+            "notes": [],
+        },
+        ensure_ascii=False,
+    )
+    assert len(payload) < 8000
