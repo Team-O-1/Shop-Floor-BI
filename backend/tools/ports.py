@@ -308,3 +308,53 @@ class AnalyticsPort(Protocol):
         context: ToolContext,
     ) -> AnalyticsOutput:
         ...
+
+
+class IncidentActionCreate(ToolContract):
+    """Input payload for recording a shop-floor foreman corrective action card."""
+
+    incident_id: str = Field(min_length=1, max_length=64)
+    action_type: Literal[
+        "repair",
+        "adjustment",
+        "reallocation",
+        "maintenance",
+        "material_check",
+        "escalation",
+        "other",
+    ]
+    action_description: str = Field(min_length=1, max_length=500)
+    performed_by: str = Field(min_length=1, max_length=120)
+    machine_code: str | None = None
+    expected_effect: str = ""
+    new_incident_status: Literal["open", "in_progress", "mitigated", "closed"] | None = None
+    applied_at: str | None = None
+
+
+class IncidentActionRecord(ToolContract):
+    """Persisted foreman action card returned by IncidentActionWritePort."""
+
+    action_id: str = Field(min_length=1)
+    incident_id: str = Field(min_length=1)
+    action_type: str = Field(min_length=1)
+    action_description: str = Field(min_length=1)
+    performed_by: str = Field(min_length=1)
+    applied_at: str = Field(min_length=1)
+    machine_code: str | None = None
+    line_code: str | None = None
+    workshop_name: str | None = None
+    incident_status: str = ""
+    expected_effect: str = ""
+    is_mocked: bool = False
+
+
+class IncidentActionWritePort(Protocol):
+    """Port to Block 3 persistence for recording foreman corrective action cards."""
+
+    def record_incident_action(
+        self,
+        action: IncidentActionCreate,
+        *,
+        context: ToolContext,
+    ) -> IncidentActionRecord:
+        ...

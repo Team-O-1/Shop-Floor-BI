@@ -3,10 +3,13 @@ from __future__ import annotations
 from .analytics import (
     CalculateTableTool,
     ComparePeriodsTool,
+    CompareScenariosTool,
     DetectAnomaliesTool,
     DiagnoseAnomaliesTool,
+    FindBottleneckTool,
     ForecastShiftOutputTool,
     JoinResultsTool,
+    RunWhatIfScenarioTool,
     TransformTableTool,
 )
 from .base import (
@@ -46,6 +49,11 @@ from .db_queries import (
     GetShopFloorReferenceTool,
 )
 from .factory import build_default_registry, build_default_tools
+from .incidents import (
+    EvaluateActionEffectTool,
+    GetOpenIncidentsTool,
+    RecordIncidentActionTool,
+)
 from .knowledge import SearchDocsTool
 from .ports import (
     AnalyticsMetricItem,
@@ -53,6 +61,9 @@ from .ports import (
     AnalyticsPort,
     DatabasePort,
     DatabaseQueryResult,
+    IncidentActionCreate,
+    IncidentActionRecord,
+    IncidentActionWritePort,
     KnowledgeBasePort,
     MetricMetadata,
     ResultStorePort,
@@ -72,6 +83,7 @@ __all__ = [
     "BaseTool",
     "CalculateTableTool",
     "ComparePeriodsTool",
+    "CompareScenariosTool",
     "DEFAULT_MAX_RESULT_CHARS",
     "DataCoverageReport",
     "DatabasePort",
@@ -79,18 +91,26 @@ __all__ = [
     "DescribeMetricTool",
     "DetectAnomaliesTool",
     "DiagnoseAnomaliesTool",
+    "EvaluateActionEffectTool",
+    "FindBottleneckTool",
     "ForecastShiftOutputTool",
     "GetDowntimeEventsTool",
     "GetEventTimelineTool",
+    "GetOpenIncidentsTool",
     "GetProductionMetricsTool",
     "GetShopFloorReferenceTool",
+    "IncidentActionCreate",
+    "IncidentActionRecord",
+    "IncidentActionWritePort",
     "JoinResultsTool",
     "KnowledgeBasePort",
     "MetricMetadata",
     "RESERVED_CONTROL_NAMES",
+    "RecordIncidentActionTool",
     "ResolvedScope",
     "ResultStorePort",
     "ResultStoreWriterPort",
+    "RunWhatIfScenarioTool",
     "SchemaSnapshot",
     "ScopeHierarchyEntry",
     "ScopeRequest",

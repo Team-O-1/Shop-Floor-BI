@@ -199,17 +199,91 @@ class _MockAnalyticsEngine:
             ),
         )
 
-    def run_what_if_scenario(self, tables: Sequence[StoredResultTable], *, params=None, context: ToolContext):
-        raise NotImplementedError
+    def run_what_if_scenario(
+        self,
+        tables: Sequence[StoredResultTable],
+        *,
+        params: Mapping[str, JsonValue] | None = None,
+        context: ToolContext,
+    ) -> AnalyticsOutput:
+        self._maybe_crash()
+        self.calls.append(("run_what_if_scenario", [t.result_id for t in tables], dict(params or {})))
+        return AnalyticsOutput(
+            status="ok",
+            items=(
+                AnalyticsMetricItem(
+                    key="profit_delta",
+                    label="Изменение прибыли",
+                    value=45000,
+                    unit="руб",
+                ),
+            ),
+            columns=("scenario_name", "profit_delta"),
+            rows=({"scenario_name": "base", "profit_delta": 45000},),
+        )
 
-    def compare_scenarios(self, tables: Sequence[StoredResultTable], *, params=None, context: ToolContext):
-        raise NotImplementedError
+    def compare_scenarios(
+        self,
+        tables: Sequence[StoredResultTable],
+        *,
+        params: Mapping[str, JsonValue] | None = None,
+        context: ToolContext,
+    ) -> AnalyticsOutput:
+        self._maybe_crash()
+        self.calls.append(("compare_scenarios", [t.result_id for t in tables], dict(params or {})))
+        return AnalyticsOutput(
+            status="ok",
+            items=(
+                AnalyticsMetricItem(
+                    key="best_scenario",
+                    label="Лучший сценарий",
+                    value="S1",
+                    unit="",
+                ),
+            ),
+        )
 
-    def find_bottleneck(self, tables: Sequence[StoredResultTable], *, params=None, context: ToolContext):
-        raise NotImplementedError
+    def find_bottleneck(
+        self,
+        tables: Sequence[StoredResultTable],
+        *,
+        params: Mapping[str, JsonValue] | None = None,
+        context: ToolContext,
+    ) -> AnalyticsOutput:
+        self._maybe_crash()
+        self.calls.append(("find_bottleneck", [t.result_id for t in tables], dict(params or {})))
+        return AnalyticsOutput(
+            status="ok",
+            items=(
+                AnalyticsMetricItem(
+                    key="bottleneck_machine",
+                    label="Узкое место",
+                    value="S-102",
+                    unit="",
+                ),
+            ),
+        )
 
-    def evaluate_action_effect(self, tables: Sequence[StoredResultTable], *, params=None, context: ToolContext):
-        raise NotImplementedError
+    def evaluate_action_effect(
+        self,
+        tables: Sequence[StoredResultTable],
+        *,
+        params: Mapping[str, JsonValue] | None = None,
+        context: ToolContext,
+    ) -> AnalyticsOutput:
+        self._maybe_crash()
+        self.calls.append(("evaluate_action_effect", [t.result_id for t in tables], dict(params or {})))
+        return AnalyticsOutput(
+            status="ok",
+            items=(
+                AnalyticsMetricItem(
+                    key="effect_summary",
+                    label="Эффект действия",
+                    value="рост выпуска +18%",
+                    unit="",
+                ),
+            ),
+        )
 
 
 class _DummyDb:
@@ -364,10 +438,10 @@ def test_analytics_tools_error_isolation_and_bind_result_references() -> None:
         result_store=store,
         analytics=_MockAnalyticsEngine(),
     )
-    assert len(full_registry) == 13
+    assert len(full_registry) == 18
     specs = full_registry.list_specs(CTX)
 
-    # With 0 observations, all 7 result_refs tools are hidden by bind_result_references
+    # With 0 observations, all 9 result_refs tools are hidden by bind_result_references
     state0 = AgentRunState(
         context=CTX,
         original_question="Сравни смены",
@@ -382,6 +456,9 @@ def test_analytics_tools_error_isolation_and_bind_result_references() -> None:
         "get_shop_floor_reference",
         "get_event_timeline",
         "describe_metric",
+        "get_open_incidents",
+        "find_bottleneck",
+        "evaluate_action_effect",
     }
 
     # With 1 ok observation, 1-ref tools appear, 2-ref tools stay hidden
@@ -398,11 +475,13 @@ def test_analytics_tools_error_isolation_and_bind_result_references() -> None:
         "diagnose_anomalies",
         "detect_anomalies",
         "forecast_shift_output",
+        "run_what_if_scenario",
     } <= names1
     assert "compare_periods" not in names1
+    assert "compare_scenarios" not in names1
     assert "join_results" not in names1
 
-    # With 2 ok observations, compare_periods and join_results appear with enum=["r1", "r2"]
+    # With 2 ok observations, compare_periods, compare_scenarios, and join_results appear with enum=["r1", "r2"]
     state0.observations.append(
         Observation(
             call=ToolCall(name="get_downtime_events", arguments={}),
@@ -411,5 +490,7 @@ def test_analytics_tools_error_isolation_and_bind_result_references() -> None:
     )
     bound2 = {s.name: s for s in bind_result_references(state0, specs)}
     assert "compare_periods" in bound2
+    assert "compare_scenarios" in bound2
     assert "join_results" in bound2
     assert bound2["compare_periods"].parameters["properties"]["result_ids"]["items"]["enum"] == ["r1", "r2"]
+    assert bound2["compare_scenarios"].parameters["properties"]["result_ids"]["items"]["enum"] == ["r1", "r2"]

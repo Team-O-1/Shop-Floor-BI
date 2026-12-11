@@ -8,6 +8,7 @@ from pydantic import JsonValue
 from backend.llm.contracts import Fact, ToolContext, ToolResult
 from backend.tools._query_helpers import (
     add_in_clause,
+    build_nullable_scope_where_clauses,
     build_scope_where_clauses,
     filter_rows_for_scope_and_mock,
     format_number,
@@ -956,13 +957,42 @@ def _build_downtime_facts(
     return tuple(facts)
 
 
+_UNIT_ECONOMICS_COLUMNS: tuple[str, ...] = (
+    "id",
+    "product_code",
+    "unit_price",
+    "variable_cost_per_unit",
+    "margin_per_unit",
+    "defect_cost_per_unit",
+    "fixed_cost_per_shift",
+    "downtime_cost_per_hour",
+    "currency",
+    "effective_from",
+)
+
+_CAPACITY_DEMAND_COLUMNS: tuple[str, ...] = (
+    "id",
+    "product_code",
+    "line_max_capacity_per_hour",
+    "shift_capacity_qty",
+    "demand_qty",
+    "committed_qty",
+    "remaining_demand_qty",
+    "changeover_min",
+    "startup_defect_rate_pct",
+    "period_label",
+)
+
+
 class GetShopFloorReferenceTool(_BaseDatabaseTool):
-    """Query current shop-floor reference tables: equipment, shift_calendar, lines, workshops."""
+    """Query shop-floor reference tables including equipment, calendar, economics, and capacity/demand."""
 
     name = "get_shop_floor_reference"
     description = (
-        "Справочник цеха по текущим таблицам БД: оборудование и его мощность (equipment из machines), "
-        "календарь и типы смен (shift_calendar из shifts), производственные линии (lines) и участки (workshops)."
+        "Справочник цеха по таблицам БД: оборудование и мощность (equipment из machines), "
+        "календарь смен (shift_calendar из shifts), линии (lines), участки (workshops), "
+        "экономика единицы продукции (unit_economics: цена, затраты, маржа, стоимость брака) "
+        "и ограничения мощности/спроса (capacity_and_demand: пропускная способность, остаточный спрос, переналадка)."
     )
     kind = "query"
 
@@ -972,9 +1002,18 @@ class GetShopFloorReferenceTool(_BaseDatabaseTool):
             "properties": {
                 "reference_type": {
                     "type": "string",
-                    "enum": ["equipment", "shift_calendar", "lines", "workshops", "all"],
+                    "enum": [
+                        "equipment",
+                        "shift_calendar",
+                        "lines",
+                        "workshops",
+                        "unit_economics",
+                        "capacity_and_demand",
+                        "all",
+                    ],
                 },
                 **_scope_filter_properties(),
+                "product_code": {"type": "string", "minLength": 1, "maxLength": 64},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 200},
             },
             "required": [],
@@ -984,7 +1023,11 @@ class GetShopFloorReferenceTool(_BaseDatabaseTool):
     def _run(self, arguments: dict[str, JsonValue], context: ToolContext) -> ToolResult:
         snapshot = self._db.get_schema_snapshot()
         ref_type = _opt_str(arguments.get("reference_type")) or "all"
+        product_code = _opt_str(arguments.get("product_code"))
         limit = int(arguments["limit"]) if "limit" in arguments else 100
+
+        if ref_type in {"unit_economics", "capacity_and_demand"}:
+            require_tables(snapshot, (ref_type,))
 
         scope_req = ScopeRequest(
             workshop_name=_opt_str(arguments.get("workshop_name")),
@@ -1003,7 +1046,7 @@ class GetShopFloorReferenceTool(_BaseDatabaseTool):
         )
 
         sections = (
-            ("equipment", "lines", "workshops", "shift_calendar")
+            ("equipment", "lines", "workshops", "shift_calendar", "unit_economics", "capacity_and_demand")
             if ref_type == "all"
             else (ref_type,)
         )
@@ -1013,7 +1056,14 @@ class GetShopFloorReferenceTool(_BaseDatabaseTool):
         is_mocked_any = False
 
         for sec in sections:
-            sec_res = self._query_reference_section(sec, snapshot, resolved, scope_req, limit)
+            sec_res = self._query_reference_section(
+                sec,
+                snapshot,
+                resolved,
+                scope_req,
+                limit,
+                product_code=product_code,
+            )
             if sec_res is None:
                 continue
             is_mocked_any = is_mocked_any or sec_res.is_mocked
@@ -1067,6 +1117,8 @@ class GetShopFloorReferenceTool(_BaseDatabaseTool):
         resolved: Any,
         scope_req: ScopeRequest,
         limit: int,
+        *,
+        product_code: str | None = None,
     ) -> DatabaseQueryResult | None:
         if section == "equipment":
             if "machines" not in snapshot.tables:
@@ -1167,7 +1219,127 @@ class GetShopFloorReferenceTool(_BaseDatabaseTool):
             res = self._db.execute_query(sql, params or None, allowed_tables=["workshops"], limit=limit)
             return filter_rows_for_scope_and_mock(res, resolved, requested_workshop=scope_req.workshop_name)
 
+        if section == "unit_economics":
+            return self._query_extended_reference_table(
+                table_name="unit_economics",
+                alias="ue",
+                scalar_columns=_UNIT_ECONOMICS_COLUMNS,
+                snapshot=snapshot,
+                resolved=resolved,
+                scope_req=scope_req,
+                limit=limit,
+                product_code=product_code,
+            )
+
+        if section == "capacity_and_demand":
+            return self._query_extended_reference_table(
+                table_name="capacity_and_demand",
+                alias="cd",
+                scalar_columns=_CAPACITY_DEMAND_COLUMNS,
+                snapshot=snapshot,
+                resolved=resolved,
+                scope_req=scope_req,
+                limit=limit,
+                product_code=product_code,
+            )
+
         raise ToolValidationError(f"Неизвестный тип справочника: {section}.")
+
+    def _query_extended_reference_table(
+        self,
+        *,
+        table_name: str,
+        alias: str,
+        scalar_columns: tuple[str, ...],
+        snapshot: SchemaSnapshot,
+        resolved: Any,
+        scope_req: ScopeRequest,
+        limit: int,
+        product_code: str | None,
+    ) -> DatabaseQueryResult | None:
+        if table_name not in snapshot.tables:
+            return None
+
+        table_cols = snapshot.tables[table_name]
+        table_col_set = set(table_cols)
+        allowed = [table_name]
+        joins: list[str] = []
+        select_cols = [
+            f"{alias}.{col} AS {col}"
+            for col in scalar_columns
+            if col in table_col_set
+        ]
+
+        has_machines = "machine_id" in table_col_set and "machines" in snapshot.tables
+        if has_machines:
+            allowed.append("machines")
+            joins.append(f"LEFT JOIN machines m ON {alias}.machine_id = m.machine_id")
+            select_cols.append("m.machine_code AS machine_code")
+
+        has_lines = "lines" in snapshot.tables and ("line_id" in table_col_set or has_machines)
+        if has_lines:
+            allowed.append("lines")
+            if "line_id" in table_col_set and has_machines:
+                joins.append(f"LEFT JOIN lines l ON COALESCE({alias}.line_id, m.line_id) = l.line_id")
+            elif "line_id" in table_col_set:
+                joins.append(f"LEFT JOIN lines l ON {alias}.line_id = l.line_id")
+            else:
+                joins.append("LEFT JOIN lines l ON m.line_id = l.line_id")
+            select_cols.append("l.line_code AS line_code")
+
+        has_workshops = "workshops" in snapshot.tables and (
+            "workshop_id" in table_col_set or has_machines or has_lines
+        )
+        if has_workshops:
+            allowed.append("workshops")
+            ws_sources: list[str] = []
+            if "workshop_id" in table_col_set:
+                ws_sources.append(f"{alias}.workshop_id")
+            if has_machines:
+                ws_sources.append("m.workshop_id")
+            if has_lines:
+                ws_sources.append("l.workshop_id")
+            ws_expr = ws_sources[0] if len(ws_sources) == 1 else f"COALESCE({', '.join(ws_sources)})"
+            joins.append(f"LEFT JOIN workshops w ON {ws_expr} = w.workshop_id")
+            select_cols.extend(["w.workshop_code AS workshop_code", "w.workshop_name AS workshop_name"])
+
+        if "shift_id" in table_col_set and "shifts" in snapshot.tables:
+            allowed.append("shifts")
+            joins.append(f"LEFT JOIN shifts s ON {alias}.shift_id = s.shift_id")
+            select_cols.extend(["s.shift_name AS shift_name", "s.shift_type AS shift_type"])
+
+        if not select_cols:
+            return None
+
+        clauses, params = build_nullable_scope_where_clauses(
+            resolved,
+            base_alias=alias,
+            base_columns=table_cols,
+            available_tables=snapshot.tables,
+            requested_workshop=scope_req.workshop_name,
+            requested_line=scope_req.line_code,
+            requested_machine=scope_req.machine_code,
+            prefix=alias,
+        )
+        if product_code and "product_code" in table_col_set:
+            add_in_clause(clauses, params, f"{alias}.product_code", (product_code,), f"{alias}_prod", ascii_upper=True)
+
+        where_sql = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        join_sql = f" {' '.join(joins)}" if joins else ""
+        order_col = f"{alias}.id" if "id" in table_col_set else select_cols[0].split(" AS ")[0]
+        sql = (
+            f"SELECT {', '.join(select_cols)} "
+            f"FROM {table_name} {alias}{join_sql}{where_sql} "
+            f"ORDER BY {order_col} ASC LIMIT {int(limit)}"
+        )
+        res = self._db.execute_query(sql, params or None, allowed_tables=allowed, limit=limit)
+        return filter_rows_for_scope_and_mock(
+            res,
+            resolved,
+            requested_workshop=scope_req.workshop_name,
+            requested_line=scope_req.line_code,
+            requested_machine=scope_req.machine_code,
+        )
 
 
 def _scope_clauses_for_lines_or_workshops(
@@ -1244,6 +1416,73 @@ def _build_reference_facts(
                     value=val or str(lcode),
                     unit="",
                     source_ids=(f"lines:{lcode}",),
+                )
+            )
+        elif row_type == "unit_economics":
+            scope_parts = [
+                str(row[k])
+                for k in ("workshop_name", "line_code", "machine_code", "product_code")
+                if row.get(k) not in (None, "")
+            ]
+            currency = str(row.get("currency") or "руб")
+            econ_parts: list[str] = []
+            if row.get("unit_price") is not None:
+                econ_parts.append(f"цена {format_number(row.get('unit_price'))} {currency}/шт")
+            if row.get("variable_cost_per_unit") is not None:
+                econ_parts.append(
+                    f"перем. затраты {format_number(row.get('variable_cost_per_unit'))} {currency}/шт"
+                )
+            if row.get("margin_per_unit") is not None:
+                econ_parts.append(f"маржа {format_number(row.get('margin_per_unit'))} {currency}/шт")
+            if row.get("defect_cost_per_unit") is not None:
+                econ_parts.append(f"брак {format_number(row.get('defect_cost_per_unit'))} {currency}/шт")
+            if row.get("downtime_cost_per_hour") is not None:
+                econ_parts.append(
+                    f"простой {format_number(row.get('downtime_cost_per_hour'))} {currency}/ч"
+                )
+            row_id = row.get("id") or idx
+            facts.append(
+                Fact(
+                    fact_id=make_unique_fact_id(result_id, f"econ_{idx}", used_ids),
+                    label=f"Экономика ({', '.join(scope_parts) or idx})",
+                    value="; ".join(econ_parts) or "экономические нормативы",
+                    unit="",
+                    source_ids=(f"unit_economics:{row_id}",),
+                )
+            )
+        elif row_type == "capacity_and_demand":
+            scope_parts = [
+                str(row[k])
+                for k in ("workshop_name", "line_code", "machine_code", "product_code", "shift_name")
+                if row.get(k) not in (None, "")
+            ]
+            cap_parts: list[str] = []
+            if row.get("line_max_capacity_per_hour") is not None:
+                cap_parts.append(
+                    f"лимит линии {format_number(row.get('line_max_capacity_per_hour'))} шт/ч"
+                )
+            if row.get("shift_capacity_qty") is not None:
+                cap_parts.append(f"мощность смены {format_number(row.get('shift_capacity_qty'))} шт")
+            if row.get("remaining_demand_qty") is not None:
+                cap_parts.append(
+                    f"остаточный спрос {format_number(row.get('remaining_demand_qty'))} шт"
+                )
+            elif row.get("demand_qty") is not None:
+                cap_parts.append(f"спрос {format_number(row.get('demand_qty'))} шт")
+            if row.get("changeover_min") is not None:
+                cap_parts.append(f"переналадка {format_number(row.get('changeover_min'))} мин")
+            if row.get("startup_defect_rate_pct") is not None:
+                cap_parts.append(
+                    f"пусковой брак {format_number(row.get('startup_defect_rate_pct'))}%"
+                )
+            row_id = row.get("id") or idx
+            facts.append(
+                Fact(
+                    fact_id=make_unique_fact_id(result_id, f"cap_{idx}", used_ids),
+                    label=f"Мощность и спрос ({', '.join(scope_parts) or idx})",
+                    value="; ".join(cap_parts) or "ограничения мощности и спроса",
+                    unit="",
+                    source_ids=(f"capacity_and_demand:{row_id}",),
                 )
             )
         else:

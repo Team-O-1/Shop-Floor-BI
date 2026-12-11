@@ -3,10 +3,13 @@ from __future__ import annotations
 from backend.tools.analytics import (
     CalculateTableTool,
     ComparePeriodsTool,
+    CompareScenariosTool,
     DetectAnomaliesTool,
     DiagnoseAnomaliesTool,
+    FindBottleneckTool,
     ForecastShiftOutputTool,
     JoinResultsTool,
+    RunWhatIfScenarioTool,
     TransformTableTool,
 )
 from backend.tools.base import DEFAULT_MAX_RESULT_CHARS, BaseTool
@@ -17,10 +20,16 @@ from backend.tools.db_queries import (
     GetProductionMetricsTool,
     GetShopFloorReferenceTool,
 )
+from backend.tools.incidents import (
+    EvaluateActionEffectTool,
+    GetOpenIncidentsTool,
+    RecordIncidentActionTool,
+)
 from backend.tools.knowledge import SearchDocsTool
 from backend.tools.ports import (
     AnalyticsPort,
     DatabasePort,
+    IncidentActionWritePort,
     KnowledgeBasePort,
     ResultStorePort,
 )
@@ -33,9 +42,10 @@ def build_default_tools(
     db: DatabasePort | None = None,
     result_store: ResultStorePort | None = None,
     analytics: AnalyticsPort | None = None,
+    incident_writer: IncidentActionWritePort | None = None,
     max_result_chars: int = DEFAULT_MAX_RESULT_CHARS,
 ) -> tuple[BaseTool, ...]:
-    """Instantiate the Step 2.2 Block 4 tools for the provided Block 2/3/5 ports."""
+    """Instantiate all Block 4 tools available for the provided Block 2/3/5 ports."""
     if analytics is not None and result_store is None:
         raise ValueError("result_store is required when analytics port is provided")
 
@@ -59,6 +69,22 @@ def build_default_tools(
                     db, result_store=result_store, max_result_chars=max_result_chars
                 ),
                 DescribeMetricTool(db, max_result_chars=max_result_chars),
+                GetOpenIncidentsTool(
+                    db, result_store=result_store, max_result_chars=max_result_chars
+                ),
+            )
+        )
+
+    resolved_writer: IncidentActionWritePort | None = incident_writer
+    if resolved_writer is None and db is not None and callable(getattr(db, "record_incident_action", None)):
+        resolved_writer = db  # type: ignore[assignment]
+    if resolved_writer is not None:
+        tools.append(
+            RecordIncidentActionTool(
+                resolved_writer,
+                db=db,
+                result_store=result_store,
+                max_result_chars=max_result_chars,
             )
         )
 
@@ -86,6 +112,18 @@ def build_default_tools(
                 ForecastShiftOutputTool(
                     result_store, analytics, max_result_chars=max_result_chars
                 ),
+                RunWhatIfScenarioTool(
+                    result_store, analytics, max_result_chars=max_result_chars
+                ),
+                CompareScenariosTool(
+                    result_store, analytics, max_result_chars=max_result_chars
+                ),
+                FindBottleneckTool(
+                    db, analytics, result_store=result_store, max_result_chars=max_result_chars
+                ),
+                EvaluateActionEffectTool(
+                    analytics, db=db, result_store=result_store, max_result_chars=max_result_chars
+                ),
             )
         )
 
@@ -98,14 +136,16 @@ def build_default_registry(
     db: DatabasePort | None = None,
     result_store: ResultStorePort | None = None,
     analytics: AnalyticsPort | None = None,
+    incident_writer: IncidentActionWritePort | None = None,
     max_result_chars: int = DEFAULT_MAX_RESULT_CHARS,
 ) -> ToolRegistry:
-    """Create and validate a ToolRegistry populated with all available Step 2.2 tools."""
+    """Create and validate a ToolRegistry populated with all available Block 4 tools."""
     tools = build_default_tools(
         kb=kb,
         db=db,
         result_store=result_store,
         analytics=analytics,
+        incident_writer=incident_writer,
         max_result_chars=max_result_chars,
     )
     return ToolRegistry(tools, max_result_chars=max_result_chars)

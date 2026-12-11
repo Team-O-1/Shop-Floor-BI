@@ -247,6 +247,40 @@ def resolve_last_n_shifts(
     return shift_names, note
 
 
+def opt_str(value: JsonValue | None) -> str | None:
+    """Return stripped non-empty string or None."""
+    if isinstance(value, str):
+        cleaned = value.strip()
+        return cleaned or None
+    return None
+
+
+def opt_str_list(value: JsonValue | None) -> tuple[str, ...]:
+    """Normalize an optional list of strings into a case-insensitively deduped tuple."""
+    if not isinstance(value, list):
+        return ()
+    items: list[str] = []
+    seen_cf: set[str] = set()
+    for raw in value:
+        if isinstance(raw, str) and raw.strip():
+            cleaned = raw.strip()
+            if cleaned.casefold() not in seen_cf:
+                seen_cf.add(cleaned.casefold())
+                items.append(cleaned)
+    return tuple(items)
+
+
+def scope_filter_properties() -> dict[str, Any]:
+    """Return common flat JSON Schema properties for shop-floor scope filters."""
+    return {
+        "workshop_name": {"type": "string", "minLength": 1, "maxLength": 128},
+        "line_code": {"type": "string", "minLength": 1, "maxLength": 64},
+        "machine_code": {"type": "string", "minLength": 1, "maxLength": 64},
+        "shift_name": {"type": "string", "minLength": 1, "maxLength": 64},
+        "shift_type": {"type": "string", "enum": ["day", "night"]},
+    }
+
+
 def _row_matches_allowed_field(
     row: Mapping[str, JsonValue],
     field: str,
@@ -277,13 +311,13 @@ def filter_rows_for_scope_and_mock(
         if not resolved.unrestricted:
             if not _row_matches_allowed_field(row, "machine_code", resolved.machine_codes):
                 continue
-            if not resolved.machine_codes and not _row_matches_allowed_field(
+            if (not resolved.machine_codes or row.get("machine_code") is None) and not _row_matches_allowed_field(
                 row, "line_code", resolved.line_codes
             ):
                 continue
             if (
-                not resolved.machine_codes
-                and not resolved.line_codes
+                (not resolved.machine_codes or row.get("machine_code") is None)
+                and (not resolved.line_codes or row.get("line_code") is None)
                 and not _row_matches_allowed_field(row, "workshop_name", resolved.workshop_names)
             ):
                 continue
@@ -315,6 +349,147 @@ def filter_rows_for_scope_and_mock(
     if len(filtered) == len(rows):
         return query_result
     return query_result.model_copy(update={"rows": tuple(filtered), "row_count": len(filtered)})
+
+
+def build_nullable_scope_where_clauses(
+    resolved: ResolvedScope,
+    *,
+    base_alias: str,
+    base_columns: Sequence[str],
+    available_tables: Mapping[str, Sequence[str]],
+    requested_workshop: str | None = None,
+    requested_line: str | None = None,
+    requested_machine: str | None = None,
+    machine_alias: str = "m",
+    line_alias: str = "l",
+    workshop_alias: str = "w",
+    shift_alias: str = "s",
+    prefix: str = "nscope",
+) -> tuple[list[str], dict[str, Any]]:
+    """Build scope WHERE clauses for tables whose machine_id/line_id/workshop_id may be NULL."""
+    cols = set(base_columns)
+    clauses: list[str] = []
+    params: dict[str, Any] = {}
+
+    if not resolved.unrestricted:
+        or_branches: list[str] = []
+        if resolved.machine_codes and "machines" in available_tables and "machine_id" in cols:
+            m_clauses: list[str] = []
+            add_in_clause(
+                m_clauses, params, f"{machine_alias}.machine_code",
+                resolved.machine_codes, f"{prefix}_m", ascii_upper=True,
+            )
+            or_branches.extend(m_clauses)
+        if resolved.line_codes and "lines" in available_tables and "line_id" in cols:
+            l_clauses: list[str] = []
+            add_in_clause(
+                l_clauses, params, f"{line_alias}.line_code",
+                resolved.line_codes, f"{prefix}_l", ascii_upper=True,
+            )
+            null_guard = f"{base_alias}.machine_id IS NULL AND " if "machine_id" in cols else ""
+            or_branches.append(f"({null_guard}{l_clauses[0]})")
+        if resolved.workshop_names and "workshops" in available_tables and "workshop_id" in cols:
+            w_clauses: list[str] = []
+            add_in_clause(
+                w_clauses, params, f"{workshop_alias}.workshop_name",
+                resolved.workshop_names, f"{prefix}_w",
+            )
+            guards: list[str] = []
+            if "machine_id" in cols:
+                guards.append(f"{base_alias}.machine_id IS NULL")
+            if "line_id" in cols:
+                guards.append(f"{base_alias}.line_id IS NULL")
+            guard_sql = f"{' AND '.join(guards)} AND " if guards else ""
+            or_branches.append(f"({guard_sql}{w_clauses[0]})")
+        if or_branches:
+            clauses.append(f"({' OR '.join(or_branches)})")
+
+    if requested_machine and "machines" in available_tables and "machine_id" in cols:
+        add_in_clause(
+            clauses, params, f"{machine_alias}.machine_code",
+            (requested_machine,), f"{prefix}_req_m", ascii_upper=True,
+        )
+    if requested_line and "lines" in available_tables and "line_id" in cols:
+        add_in_clause(
+            clauses, params, f"{line_alias}.line_code",
+            (requested_line,), f"{prefix}_req_l", ascii_upper=True,
+        )
+    if requested_workshop and "workshops" in available_tables and "workshop_id" in cols:
+        add_in_clause(
+            clauses, params, f"{workshop_alias}.workshop_name",
+            (requested_workshop,), f"{prefix}_req_w",
+        )
+    if resolved.shift_name and "shifts" in available_tables and "shift_id" in cols:
+        add_in_clause(
+            clauses, params, f"{shift_alias}.shift_name",
+            (resolved.shift_name,), f"{prefix}_req_s",
+        )
+    if resolved.shift_type and "shifts" in available_tables and "shift_id" in cols:
+        clauses.append(f"{shift_alias}.shift_type = :{prefix}_shift_type")
+        params[f"{prefix}_shift_type"] = resolved.shift_type
+
+    return clauses, params
+
+
+def build_nullable_entity_joins(
+    *,
+    table_name: str,
+    base_alias: str,
+    base_columns: Sequence[str],
+    available_tables: Mapping[str, Sequence[str]],
+    include_shift: bool = True,
+    extra_machine_cols: Sequence[str] = (),
+) -> tuple[list[str], list[str], list[str]]:
+    """Build LEFT JOINs to machines/lines/workshops/shifts using COALESCE for nullable FKs."""
+    table_col_set = set(base_columns)
+    allowed: list[str] = [table_name]
+    joins: list[str] = []
+    select_cols: list[str] = []
+
+    has_machines = "machine_id" in table_col_set and "machines" in available_tables
+    if has_machines:
+        allowed.append("machines")
+        joins.append(f"LEFT JOIN machines m ON {base_alias}.machine_id = m.machine_id")
+        select_cols.append("m.machine_code AS machine_code")
+        for col in extra_machine_cols:
+            if col in available_tables["machines"]:
+                select_cols.append(f"m.{col} AS {col}")
+
+    has_lines = "lines" in available_tables and ("line_id" in table_col_set or has_machines)
+    if has_lines:
+        allowed.append("lines")
+        if "line_id" in table_col_set and has_machines:
+            joins.append(f"LEFT JOIN lines l ON COALESCE({base_alias}.line_id, m.line_id) = l.line_id")
+        elif "line_id" in table_col_set:
+            joins.append(f"LEFT JOIN lines l ON {base_alias}.line_id = l.line_id")
+        else:
+            joins.append("LEFT JOIN lines l ON m.line_id = l.line_id")
+        select_cols.append("l.line_code AS line_code")
+
+    has_workshops = "workshops" in available_tables and (
+        "workshop_id" in table_col_set or has_machines or has_lines
+    )
+    if has_workshops:
+        allowed.append("workshops")
+        ws_sources: list[str] = []
+        if "workshop_id" in table_col_set:
+            ws_sources.append(f"{base_alias}.workshop_id")
+        if has_machines:
+            ws_sources.append("m.workshop_id")
+        if has_lines:
+            ws_sources.append("l.workshop_id")
+        ws_expr = ws_sources[0] if len(ws_sources) == 1 else f"COALESCE({', '.join(ws_sources)})"
+        joins.append(f"LEFT JOIN workshops w ON {ws_expr} = w.workshop_id")
+        select_cols.append("w.workshop_name AS workshop_name")
+        if "workshop_code" in available_tables["workshops"]:
+            select_cols.append("w.workshop_code AS workshop_code")
+
+    if include_shift and "shift_id" in table_col_set and "shifts" in available_tables:
+        allowed.append("shifts")
+        joins.append(f"LEFT JOIN shifts s ON {base_alias}.shift_id = s.shift_id")
+        select_cols.extend(["s.shift_name AS shift_name", "s.shift_type AS shift_type"])
+
+    return allowed, joins, select_cols
 
 
 def persist_stored_table(
