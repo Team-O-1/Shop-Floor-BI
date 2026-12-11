@@ -1,5 +1,14 @@
 from __future__ import annotations
 
+from .analytics import (
+    CalculateTableTool,
+    ComparePeriodsTool,
+    DetectAnomaliesTool,
+    DiagnoseAnomaliesTool,
+    ForecastShiftOutputTool,
+    JoinResultsTool,
+    TransformTableTool,
+)
 from .base import (
     DEFAULT_MAX_RESULT_CHARS,
     RESERVED_CONTROL_NAMES,
@@ -29,6 +38,15 @@ from .base import (
     validate_tool_arguments,
     validate_tool_spec,
 )
+from .db_queries import (
+    DescribeMetricTool,
+    GetDowntimeEventsTool,
+    GetEventTimelineTool,
+    GetProductionMetricsTool,
+    GetShopFloorReferenceTool,
+)
+from .factory import build_default_registry, build_default_tools
+from .knowledge import SearchDocsTool
 from .ports import (
     AnalyticsMetricItem,
     AnalyticsOutput,
@@ -52,10 +70,21 @@ __all__ = [
     "AnalyticsOutput",
     "AnalyticsPort",
     "BaseTool",
+    "CalculateTableTool",
+    "ComparePeriodsTool",
     "DEFAULT_MAX_RESULT_CHARS",
     "DataCoverageReport",
     "DatabasePort",
     "DatabaseQueryResult",
+    "DescribeMetricTool",
+    "DetectAnomaliesTool",
+    "DiagnoseAnomaliesTool",
+    "ForecastShiftOutputTool",
+    "GetDowntimeEventsTool",
+    "GetEventTimelineTool",
+    "GetProductionMetricsTool",
+    "GetShopFloorReferenceTool",
+    "JoinResultsTool",
     "KnowledgeBasePort",
     "MetricMetadata",
     "RESERVED_CONTROL_NAMES",
@@ -65,6 +94,7 @@ __all__ = [
     "SchemaSnapshot",
     "ScopeHierarchyEntry",
     "ScopeRequest",
+    "SearchDocsTool",
     "StoredResultTable",
     "TOOL_NAME_RE",
     "ToolContract",
@@ -78,6 +108,9 @@ __all__ = [
     "ToolScopeError",
     "ToolStatus",
     "ToolValidationError",
+    "TransformTableTool",
+    "build_default_registry",
+    "build_default_tools",
     "build_safe_error_result",
     "canonical_json",
     "check_data_coverage",
