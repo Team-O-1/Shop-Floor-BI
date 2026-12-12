@@ -8,11 +8,9 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 from backend.llm.contracts import (
-    Fact,
     SqlCandidate,
     SqlRequest,
     ToolContext,
-    ToolResult,
 )
 from backend.tools.sql.core_db_creation import create_core_tables, seed_core_tables
 from backend.tools.sql.extended_db_creation import init_tables, seed_sample_data
@@ -24,6 +22,7 @@ from backend.tools.sql.semantic_layer import (
 from backend.tools.sql.sql_executor import SqlExecutor
 from backend.tools.sql.sql_validator import SqlValidator
 from backend.tools.sql_tool import SqlQueryTool
+
 
 def prepare_own_db(db_path: Path) -> Path:
     if db_path.exists():
@@ -188,6 +187,7 @@ def _build_sql_tool(
         dialect="sqlite",
         max_retries=max_retries,
     )
+
 
 def run_own_db_suite(db_path: Path) -> None:
     print("\n================ СЦЕНАРИЙ 1: СВОЯ БД (CORE + EXTENDED) ================")

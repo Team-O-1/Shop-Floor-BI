@@ -367,13 +367,6 @@ def run_suite(db_path: Path, gateway_cls: type[Any]) -> None:
     assert r_act.status == "ok"
 
     # 4. SemanticSqlQueryTool через gateway + проверка сохранения в SqliteResultStore
-    try:
-        direct_res = sql_tool._run({"question": "Выпуск и брак по станкам"}, context)
-        print("DIRECT _run OK:", direct_res)
-    except Exception as exc:
-        import traceback
-        traceback.print_exc()
-        raise
     r_sql: ToolResult = gateway.execute(
         ToolCall(name=sql_tool.name, arguments={"question": "Выпуск и брак по станкам"}),
         context,
