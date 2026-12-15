@@ -6,6 +6,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 import sqlite3
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
@@ -229,8 +230,7 @@ class SqliteIncidentActionPort(IncidentActionWritePort):
 
 
 def prepare_db(db_path: Path) -> Path:
-    if db_path.exists():
-        db_path.unlink()
+    db_path.touch(exist_ok=False)
     with closing(sqlite3.connect(db_path)) as conn:
         create_core_tables(conn)
         seed_core_tables(conn)
@@ -382,9 +382,12 @@ def run_suite(db_path: Path, gateway_cls: type[Any]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Тест набора тулов через ToolRegistry и Gateway")
-    parser.add_argument("--db", type=Path, default=Path("test_tools_suite.db"))
+    parser.add_argument("--db", type=Path, help="новый путь для SQLite, если нужно сохранить тестовые данные")
     args = parser.parse_args()
-    run_suite(args.db, RegistryToolGateway)
+    if args.db is not None and (args.db.exists() or args.db.is_symlink()):
+        parser.error("--db должен указывать на новый файл")
+    with TemporaryDirectory(prefix="shopfloor-tools-") as directory:
+        run_suite(args.db or Path(directory) / "test_tools_suite.db", RegistryToolGateway)
     print("\nТестовый прогон завершён.")
 
 
