@@ -38,6 +38,7 @@ class ToolContext(Contract):
 
     run_id: str = Field(min_length=1)
     principal_id: str = Field(min_length=1)
+    session_id: str | None = None
     scope_ids: tuple[str, ...] = ()
 
 

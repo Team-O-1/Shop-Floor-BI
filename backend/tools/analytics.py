@@ -166,11 +166,7 @@ class _BaseAnalyticsTool(BaseTool):
                 notes=("Исходная выборка не содержит строк для анализа.",),
             )
 
-        params = {
-            key: val
-            for key, val in arguments.items()
-            if key != "result_ids" and val is not None
-        }
+        params = {key: val for key, val in arguments.items() if key != "result_ids"}
         output = self._invoke_analytics(tables, params, context)
         return finalize_analytics_output(
             tool=self,
@@ -538,6 +534,13 @@ class RunWhatIfScenarioTool(_BaseAnalyticsTool):
             "type": "object",
             "properties": {
                 "result_ids": self._result_ids_schema(unique_items=True),
+                **{
+                    key: {"type": ["number", "null"], "minimum": 0, "maximum": 1_000_000_000}
+                    for key in (
+                        "good_units_per_hour", "downstream_capacity_qty", "remaining_demand_qty",
+                        "margin_per_unit", "implementation_cost",
+                    )
+                },
                 "scenario_name": {"type": "string", "minLength": 1, "maxLength": 120},
                 "scenario_type": {
                     "type": "string",

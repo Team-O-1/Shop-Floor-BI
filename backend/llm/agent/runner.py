@@ -20,6 +20,7 @@ from ..contracts import (
     CallTool,
     FinishAnalysis,
     Fact,
+    Intent,
     NativeExchange,
     Observation,
     Selection,
@@ -52,27 +53,33 @@ def call_signature(call: ToolCall) -> str:
 
 class ToolCallingAgent:
     def __init__(self, *, parser: IntentParser, selector: ActionSelector, composer: AnswerComposer,
-                 gateway: ToolGateway, limits: AgentLimits, logger: Logger) -> None:
+                 gateway: ToolGateway, limits: AgentLimits, logger: Logger,
+                 terminal_tools: frozenset[str] = frozenset()) -> None:
         self._parser = parser
         self._selector = selector
         self._composer = composer
         self._gateway = gateway
         self._limits = limits
+        self._terminal_tools = terminal_tools
         self._logger = logger
 
-    def run(self, request: AgentInput) -> AgentResult:
+    def run(
+        self, request: AgentInput, *,
+        intent_hint: Intent | None = None,
+        allowed_tools: frozenset[str] | None = None,
+    ) -> AgentResult:
         state = None
         deadline = monotonic() + self._limits.max_seconds
         self._logger.info(f"[LLM]: Запуск анализа {request.context.run_id}")
         try:
-            state = self._initialize(request)
+            state = self._initialize(request, intent_hint)
             self._check_deadline(deadline)
             if state.intent.mode == "clarify":
                 question = state.intent.question.strip()
                 if not question:
                     question = "Какой показатель и период вас интересуют?"
                 return self._clarify(state, question)
-            return self._run_steps(state, deadline)
+            return self._run_steps(state, deadline, allowed_tools)
         except (LLMError, TimeoutError) as error:
             self._logger.warning(f"[LLM]: Анализ прерван ({type(error).__name__})")
             if state is not None and state.facts():
@@ -90,10 +97,10 @@ class ToolCallingAgent:
         if monotonic() >= deadline:
             raise TimeoutError("Analysis deadline exceeded")
 
-    def _initialize(self, request: AgentInput) -> AgentRunState:
+    def _initialize(self, request: AgentInput, intent_hint: Intent | None = None) -> AgentRunState:
         checkpoint = request.checkpoint
         if checkpoint is None:
-            intent = self._parser.parse(request.question, request.dialogue_context)
+            intent = intent_hint or self._parser.parse(request.question, request.dialogue_context)
             return AgentRunState(
                 request.context, request.question, intent,
                 self._limits.max_tool_calls,
@@ -137,9 +144,14 @@ class ToolCallingAgent:
             checkpoint=state.checkpoint(question),
         )
 
-    def _run_steps(self, state: AgentRunState, deadline: float) -> AgentResult:
+    def _run_steps(
+        self, state: AgentRunState, deadline: float, allowed_tools: frozenset[str] | None,
+    ) -> AgentResult:
         try:
-            tools = tuple(self._gateway.list_tools(state.context))
+            tools = tuple(
+                tool for tool in self._gateway.list_tools(state.context)
+                if allowed_tools is None or tool.name in allowed_tools
+            )
         except Exception as error:
             self._logger.warning(f"[LLM]: Не удалось получить инструменты ({type(error).__name__})")
             raise ContractError("Cannot load available tools") from None
@@ -168,6 +180,11 @@ class ToolCallingAgent:
             if isinstance(action, CallTool):
                 feedback = self._execute_action(state, selection, tools, previous)
                 self._check_deadline(deadline)
+                if not feedback and action.tool in self._terminal_tools:
+                    result = state.observations[-1].result
+                    if result.facts and (state.intent.mode != "what_if" or result.kind == "scenario"):
+                        status = "ok" if result.status == "ok" else "partial"
+                        return result_from_facts(status, render_plain(result.facts), state, result.facts)
                 continue
             assert isinstance(action, FinishAnalysis)
             facts = state.facts()
