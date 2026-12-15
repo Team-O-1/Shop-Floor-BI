@@ -1,7 +1,5 @@
-from __future__ import annotations
-
 import re
-from typing import Any, Iterable
+from typing import Any
 
 
 class SqlValidator:
@@ -25,7 +23,7 @@ class SqlValidator:
 
     DANGEROUS_PATTERNS: tuple[re.Pattern[str], ...] = (
         re.compile(r";\s*\S+", re.IGNORECASE),
-        re.compile(r"--", re.IGNORECASE),
+        re.compile(r"--[^\n]*", re.IGNORECASE),
         re.compile(r"/\*.*?\*/", re.IGNORECASE | re.DOTALL),
         re.compile(
             r"\bINTO\s+OUTFILE\b|\bINTO\s+DUMPFILE\b"
@@ -36,7 +34,7 @@ class SqlValidator:
 
     def __init__(
         self,
-        allowed_tables: Iterable[str] | None = None,
+        allowed_tables: set[str] | tuple[str, ...] | None = None,
         default_limit: int = 200,
         max_limit: int = 1000,
     ) -> None:
@@ -46,14 +44,30 @@ class SqlValidator:
         self.default_limit = default_limit
         self.max_limit = max_limit
 
+    def validate_candidate(
+        self,
+        candidate: Any,
+        allowed_tables: set[str] | tuple[str, ...] | None = None,
+        allowed_parameters: tuple[str, ...] | None = None,
+        expected_columns: tuple[str, ...] | None = None,
+    ) -> dict[str, Any]:
+        return self.validate(
+            sql=candidate.sql,
+            allowed_tables=allowed_tables,
+            allowed_parameters=allowed_parameters,
+            expected_columns=expected_columns,
+            candidate_parameters=candidate.parameters,
+            candidate_columns=candidate.columns,
+        )
+
     def validate(
         self,
         sql: str,
-        allowed_tables: Iterable[str] | None = None,
-        allowed_parameters: Iterable[str] | None = None,
-        expected_columns: Iterable[str] | None = None,
-        candidate_parameters: Iterable[str] | None = None,
-        candidate_columns: Iterable[str] | None = None,
+        allowed_tables: set[str] | tuple[str, ...] | None = None,
+        allowed_parameters: tuple[str, ...] | None = None,
+        expected_columns: tuple[str, ...] | None = None,
+        candidate_parameters: tuple[str, ...] | None = None,
+        candidate_columns: tuple[str, ...] | None = None,
     ) -> dict[str, Any]:
         errors: list[str] = []
         warnings: list[str] = []
@@ -71,18 +85,18 @@ class SqlValidator:
             cleaned = cleaned[:-1].strip()
 
         upper_sql = cleaned.upper()
-
         if not (
             upper_sql.startswith("SELECT ") or upper_sql.startswith("WITH ")
         ):
             errors.append(
-                "Разрешены только SELECT / WITH запросы (только чтение данных)."
+                "Разрешены только SELECT / WITH запросы "
+                "(только чтение данных)."
             )
 
         for pattern in self.DANGEROUS_PATTERNS:
             if pattern.search(cleaned):
                 errors.append(
-                    f"Обнаружена запрещённая конструкция SQL: {pattern.pattern}"
+                    f"Запрещённая конструкция SQL: {pattern.pattern}"
                 )
 
         for kw in self.FORBIDDEN_KEYWORDS:
@@ -104,7 +118,7 @@ class SqlValidator:
                     and tbl.lower() not in cte_names
                 ):
                     errors.append(
-                        f"Таблица или источник данных '{tbl}' "
+                        f"Таблица или источник '{tbl}' "
                         "не разрешён схемой."
                     )
 
@@ -114,21 +128,23 @@ class SqlValidator:
             extra = sql_params - allowed_set
             if extra:
                 errors.append(
-                    f"В SQL использованы неразрешённые параметры: "
+                    "Неразрешённые параметры в SQL: "
                     f"{sorted(extra)}"
                 )
             if (
                 candidate_parameters is not None
-                and set(candidate_parameters) != allowed_set
+                and not set(candidate_parameters).issubset(allowed_set)
             ):
                 errors.append(
-                    "Параметры кандидата не совпадают с allowed_parameters."
+                    "Параметры кандидата не совпадают с "
+                    "allowed_parameters."
                 )
 
-        if expected_columns is not None and candidate_columns is not None:
-            if tuple(candidate_columns) != tuple(expected_columns):
+        if expected_columns and candidate_columns is not None:
+            missing = set(expected_columns) - set(candidate_columns)
+            if missing:
                 errors.append(
-                    "Колонки кандидата не совпадают с expected_columns."
+                    f"В колонках кандидата не хватает ожидаемых полей: {sorted(missing)}"
                 )
 
         if errors:
@@ -197,6 +213,6 @@ class SqlValidator:
             return sql
 
         warnings.append(
-            f"Добавлен автоматический лимит строк: LIMIT {self.default_limit}."
+            f"Добавлен лимит строк: LIMIT {self.default_limit}."
         )
         return f"{sql} LIMIT {self.default_limit}"

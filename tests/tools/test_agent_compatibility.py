@@ -28,8 +28,8 @@ from backend.llm.contracts import (
     ToolSpec,
 )
 from backend.rag import KnowledgeBaseService
-from backend.semantic_layer import SemanticLayer
-from backend.sql_validator import SqlValidator
+from backend.tools.sql.semantic_layer import SemanticLayer
+from backend.tools.sql.sql_validator import SqlValidator
 from backend.tools import (
     AnalyticsMetricItem,
     AnalyticsOutput,
