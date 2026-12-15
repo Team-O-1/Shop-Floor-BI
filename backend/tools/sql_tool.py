@@ -6,6 +6,7 @@ from typing import Any
 from pydantic import JsonValue
 
 from backend.llm.contracts import Fact, ToolContext, ToolResult
+from backend.llm.errors import ContractError, ProviderError
 from backend.tools._query_helpers import (
     build_compact_row_facts,
     format_number,
@@ -17,6 +18,8 @@ from backend.tools.base import (
     DEFAULT_MAX_RESULT_CHARS,
     BaseTool,
     ToolKind,
+    ToolDependencyError,
+    ToolScopeError,
     ToolValidationError,
 )
 from backend.tools.ports import ResultStorePort, StoredResultTable
@@ -78,6 +81,9 @@ class SqlQueryTool(BaseTool):
         }
 
     def _run(self, arguments: dict[str, JsonValue], context: ToolContext) -> ToolResult:
+        if context.scope_ids:
+            raise ToolScopeError("Для этой области доступа используйте типовые аналитические запросы.")
+
         question = str(arguments.get("question") or "").strip()
         if not question:
             raise ToolValidationError("Параметр 'question' не может быть пустым.")
@@ -115,7 +121,13 @@ class SqlQueryTool(BaseTool):
                 dialect=self._dialect,
                 feedback=feedback,
             )
-            candidate = self._generator.generate(req)
+            try:
+                candidate = self._generator.generate(req)
+            except ContractError:
+                feedback = "Верни SQL, список имён разрешённых привязок без двоеточий и ожидаемые колонки по порядку."
+                continue
+            except ProviderError:
+                raise ToolDependencyError("Модель для генерации SQL временно недоступна.") from None
             check = self._validator.validate_candidate(
                 candidate,
                 allowed_tables=allowed_tables,
@@ -125,7 +137,19 @@ class SqlQueryTool(BaseTool):
 
             if check.get("is_valid"):
                 exec_res = self._executor.execute(check["sanitized_sql"], params=params)
+                ok = exec_res.get("ok") if isinstance(exec_res, Mapping) else getattr(exec_res, "ok", True)
+                if ok is False:
+                    raise ToolDependencyError("Не удалось выполнить аналитический SQL-запрос.")
                 rows, columns, notes = self._extract_rows_and_meta(exec_res)
+                if expected_cols and not set(expected_cols) <= set(columns):
+                    feedback = "Верни ожидаемые колонки в фактической проекции SELECT."
+                    continue
+                truncated = (
+                    exec_res.get("truncated") if isinstance(exec_res, Mapping)
+                    else getattr(exec_res, "truncated", False)
+                )
+                if truncated:
+                    notes += ("Таблица усечена по лимиту строк.",)
                 period = infer_period_label(rows, explicit_period=explicit_period)
 
                 if not rows:
@@ -138,7 +162,8 @@ class SqlQueryTool(BaseTool):
                         notes=notes or ("По заданному запросу данные в БД не найдены.",),
                     )
 
-                result_id = self.make_result_id(arguments, context, status="ok")
+                status = "incomplete" if truncated else "ok"
+                result_id = self.make_result_id(arguments, context, status=status)
                 if self._result_store is not None:
                     resolved_cols = columns or tuple(rows[0].keys())
                     persist_stored_table(
@@ -149,7 +174,10 @@ class SqlQueryTool(BaseTool):
                             rows=rows,
                             period=period,
                             source_tool=self.name,
-                            metadata={"question": question, "row_count": len(rows)},
+                            metadata={
+                                "question": question, "row_count": len(rows), "truncated": truncated,
+                                "sql": check["sanitized_sql"], "parameter_names": sorted(params),
+                            },
                         ),
                         context=context,
                     )
@@ -157,7 +185,7 @@ class SqlQueryTool(BaseTool):
                 facts = self._build_facts(result_id=result_id, rows=rows)
                 return ToolResult(
                     result_id=result_id,
-                    status="ok",
+                    status=status,
                     kind=self.kind,
                     facts=facts,
                     period=period,
@@ -207,7 +235,7 @@ class SqlQueryTool(BaseTool):
                 label="Количество найденных строк",
                 value=format_number(len(rows)),
                 unit="шт",
-                source_ids=("sql_query",),
+                source_ids=(result_id,),
             )
         ]
         facts.extend(
@@ -216,7 +244,7 @@ class SqlQueryTool(BaseTool):
                 rows,
                 max_rows=20,
                 source_prefix="sql_row",
-                default_source_ids=("sql_query",),
+                default_source_ids=(result_id,),
             )
         )
         return tuple(facts)

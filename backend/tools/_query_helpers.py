@@ -27,7 +27,6 @@ _ASCII_TOKEN_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 
 
 def require_tables(snapshot: SchemaSnapshot, required: Sequence[str]) -> None:
-    """Ensure required tables exist in the database schema snapshot."""
     missing = [table for table in required if table not in snapshot.tables]
     if missing:
         raise ToolDependencyError(
@@ -42,7 +41,6 @@ def resolve_authorized_scope(
     db: DatabasePort | None,
     require_entity_scope: bool = True,
 ) -> ResolvedScope:
-    """Resolve user scope_ids with DB hierarchy and enforce access boundaries."""
     resolved = resolve_scope(
         context,
         request,
@@ -81,7 +79,6 @@ def add_in_clause(
     *,
     ascii_upper: bool = False,
 ) -> None:
-    """Append a parameterized IN clause compatible with both PostgreSQL and SQLite."""
     cleaned = [val.strip() for val in values if val and val.strip()]
     if not cleaned:
         return
@@ -111,7 +108,6 @@ def build_scope_where_clauses(
     workshop_alias: str = "w",
     shift_alias: str = "s",
 ) -> tuple[list[str], dict[str, Any]]:
-    """Build parameterized SQL WHERE clauses from a ResolvedScope."""
     clauses: list[str] = []
     params: dict[str, Any] = {}
 
@@ -181,7 +177,6 @@ def resolve_last_n_shifts(
     *,
     shift_type: str | None = None,
 ) -> tuple[tuple[str, ...], str | None]:
-    """Fetch the most recent N shift_name values ordered by activity and shift time."""
     if "shifts" not in snapshot.tables:
         return (), "Таблица shifts недоступна для отбора последних смен."
 
@@ -248,7 +243,6 @@ def resolve_last_n_shifts(
 
 
 def opt_str(value: JsonValue | None) -> str | None:
-    """Return stripped non-empty string or None."""
     if isinstance(value, str):
         cleaned = value.strip()
         return cleaned or None
@@ -256,7 +250,6 @@ def opt_str(value: JsonValue | None) -> str | None:
 
 
 def opt_str_list(value: JsonValue | None) -> tuple[str, ...]:
-    """Normalize an optional list of strings into a case-insensitively deduped tuple."""
     if not isinstance(value, list):
         return ()
     items: list[str] = []
@@ -271,7 +264,6 @@ def opt_str_list(value: JsonValue | None) -> tuple[str, ...]:
 
 
 def scope_filter_properties() -> dict[str, Any]:
-    """Return common flat JSON Schema properties for shop-floor scope filters."""
     return {
         "workshop_name": {"type": "string", "minLength": 1, "maxLength": 128},
         "line_code": {"type": "string", "minLength": 1, "maxLength": 64},
@@ -301,7 +293,6 @@ def filter_rows_for_scope_and_mock(
     requested_line: str | None = None,
     requested_machine: str | None = None,
 ) -> DatabaseQueryResult:
-    """Enforce scope on returned rows and apply Python-side filters when DatabasePort is mocked."""
     rows = query_result.rows
     if not rows:
         return query_result
@@ -366,7 +357,6 @@ def build_nullable_scope_where_clauses(
     shift_alias: str = "s",
     prefix: str = "nscope",
 ) -> tuple[list[str], dict[str, Any]]:
-    """Build scope WHERE clauses for tables whose machine_id/line_id/workshop_id may be NULL."""
     cols = set(base_columns)
     clauses: list[str] = []
     params: dict[str, Any] = {}
@@ -440,7 +430,6 @@ def build_nullable_entity_joins(
     include_shift: bool = True,
     extra_machine_cols: Sequence[str] = (),
 ) -> tuple[list[str], list[str], list[str]]:
-    """Build LEFT JOINs to machines/lines/workshops/shifts using COALESCE for nullable FKs."""
     table_col_set = set(base_columns)
     allowed: list[str] = [table_name]
     joins: list[str] = []
@@ -498,7 +487,6 @@ def persist_stored_table(
     *,
     context: ToolContext,
 ) -> None:
-    """Persist tabular rows if the configured result store implements ResultStoreWriterPort."""
     if result_store is None:
         return
     save_fn = getattr(result_store, "save_result", None)
@@ -511,7 +499,6 @@ def make_unique_fact_id(
     raw_key: str,
     used_ids: set[str],
 ) -> str:
-    """Create a deterministic, collision-free fact_id within a single ToolResult."""
     candidate = make_fact_id(result_id, raw_key)
     if candidate not in used_ids:
         used_ids.add(candidate)
@@ -526,7 +513,6 @@ def make_unique_fact_id(
 
 
 def format_number(value: JsonValue) -> str:
-    """Format numeric scalar compactly for readable Russian Fact text."""
     if isinstance(value, bool) or value is None:
         return "нет данных" if value is None else ("да" if value else "нет")
     if isinstance(value, int):
@@ -546,7 +532,6 @@ def infer_period_label(
     start_at: str | None = None,
     end_at: str | None = None,
 ) -> str:
-    """Build a concise human-readable period description for ToolResult.period."""
     if explicit_period.strip():
         return explicit_period.strip()
     if shift_names:
@@ -591,7 +576,6 @@ def build_compact_row_facts(
         "defect_reason",
     ),
 ) -> tuple[Fact, ...]:
-    """Synthesize compact, deterministic Fact items from arbitrary tabular rows."""
     used_ids: set[str] = set()
     facts: list[Fact] = []
     label_key_tuple = tuple(label_keys)

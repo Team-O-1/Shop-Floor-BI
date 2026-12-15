@@ -25,7 +25,6 @@ _PROBE_CONTEXT = ToolContext(run_id="__probe__", principal_id="__probe__", scope
 
 
 class ToolRegistry:
-    """Validated registry of Block 4 tools producing ToolSpec and bounded ToolResult objects."""
 
     def __init__(
         self,
@@ -41,7 +40,6 @@ class ToolRegistry:
 
     @property
     def names(self) -> tuple[str, ...]:
-        """Return registered tool names in registration order."""
         return tuple(self._tools.keys())
 
     def __len__(self) -> int:
@@ -51,7 +49,6 @@ class ToolRegistry:
         return isinstance(name, str) and name in self._tools
 
     def register(self, tool: ToolHandler) -> None:
-        """Register a single tool after validating its name, uniqueness, and ToolSpec."""
         name = getattr(tool, "name", "")
         if not isinstance(name, str) or not TOOL_NAME_RE.match(name):
             raise ToolRegistrationError(f"Invalid tool name: {name!r}")
@@ -69,19 +66,16 @@ class ToolRegistry:
         self._tools[name] = tool
 
     def register_many(self, tools: Iterable[ToolHandler]) -> None:
-        """Register multiple tools sequentially."""
         for tool in tools:
             self.register(tool)
 
     def get(self, name: str) -> ToolHandler:
-        """Return a registered tool handler by name or raise ToolNotFoundError."""
         tool = self._tools.get(name)
         if tool is None:
             raise ToolNotFoundError(name)
         return tool
 
     def list_specs(self, context: ToolContext) -> tuple[ToolSpec, ...]:
-        """Build and validate ToolSpec tuple for the given execution context."""
         specs: list[ToolSpec] = []
         for name, tool in self._tools.items():
             spec = tool.spec(context)
@@ -94,7 +88,6 @@ class ToolRegistry:
         return tuple(specs)
 
     def execute(self, call: ToolCall, context: ToolContext) -> ToolResult:
-        """Validate arguments, invoke the target tool, and enforce size and error safety."""
         tool = self._tools.get(call.name)
         if tool is None:
             return build_safe_error_result(

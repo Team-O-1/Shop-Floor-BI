@@ -6,6 +6,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 import sqlite3
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
@@ -38,7 +39,6 @@ from backend.tools.sql.sql_validator import SqlValidator
 
 
 class SqliteResultStore(ResultStoreWriterPort):
-    """Real ResultStoreWriterPort implementation backed by SQLite."""
 
     def __init__(self, db_path: Path) -> None:
         self._db_path = db_path
@@ -87,7 +87,6 @@ class SqliteResultStore(ResultStoreWriterPort):
 
 
 class SqliteDatabasePort(DatabasePort):
-    """Real DatabasePort implementation over SQLite + SemanticLayer + SqlExecutor."""
 
     def __init__(self, db_path: Path, semantic: SemanticLayer, executor: SqlExecutor) -> None:
         self._db_path = db_path
@@ -155,7 +154,6 @@ class SqliteDatabasePort(DatabasePort):
 
 
 class SqliteIncidentActionPort(IncidentActionWritePort):
-    """Real IncidentActionWritePort implementation writing to SQLite."""
 
     def __init__(self, db_path: Path) -> None:
         self._db_path = db_path
@@ -232,8 +230,7 @@ class SqliteIncidentActionPort(IncidentActionWritePort):
 
 
 def prepare_db(db_path: Path) -> Path:
-    if db_path.exists():
-        db_path.unlink()
+    db_path.touch(exist_ok=False)
     with closing(sqlite3.connect(db_path)) as conn:
         create_core_tables(conn)
         seed_core_tables(conn)
@@ -316,13 +313,11 @@ def run_suite(db_path: Path, gateway_cls: type[Any]) -> None:
     print(f"Зарегистрировано тулов ({len(specs)}): {[s.name for s in specs]}")
     assert len(specs) >= 6
 
-    # 1. Прямой вызов тула Артёма через .execute(...)
     ref_tool = registry.get("get_shop_floor_reference")
     r_ref: ToolResult = ref_tool.execute({"reference_type": "equipment"}, context)
     print(f"[DIRECT get_shop_floor_reference] status={r_ref.status}, facts={len(r_ref.facts)}")
     assert r_ref.status in {"ok", "no_data"}
 
-    # 2. Вызовы тулов через gateway
     for tool_name, args in (
         ("get_production_metrics", {"limit": 10}),
         ("get_downtime_events", {"limit": 10}),
@@ -335,7 +330,6 @@ def run_suite(db_path: Path, gateway_cls: type[Any]) -> None:
             print(f"[GATEWAY {tool_name}] status={res.status}, id={res.result_id}, facts={len(res.facts)}")
             assert res.status in {"ok", "no_data", "incomplete"}
 
-    # 3. Запись действия по инциденту через record_incident_action
     with closing(sqlite3.connect(db_path)) as conn:
         cols = [r[1] for r in conn.execute("PRAGMA table_info(open_incidents)").fetchall()]
         existing = conn.execute("SELECT * FROM open_incidents").fetchall()
@@ -366,7 +360,6 @@ def run_suite(db_path: Path, gateway_cls: type[Any]) -> None:
     print(f"[GATEWAY record_incident_action] status={r_act.status}, notes={r_act.notes}")
     assert r_act.status == "ok"
 
-    # 4. SemanticSqlQueryTool через gateway + проверка сохранения в SqliteResultStore
     r_sql: ToolResult = gateway.execute(
         ToolCall(name=sql_tool.name, arguments={"question": "Выпуск и брак по станкам"}),
         context,
@@ -379,7 +372,6 @@ def run_suite(db_path: Path, gateway_cls: type[Any]) -> None:
         assert stored.result_id == r_sql.result_id
         print(f"[RESULT_STORE] persisted result_id={stored.result_id}, rows={len(stored.rows)}")
 
-    # 5. Неизвестный тул через gateway -> безопасный failed
     r_unknown: ToolResult = gateway.execute(
         ToolCall(name="nonexistent_tool_xyz", arguments={}),
         context,
@@ -390,9 +382,12 @@ def run_suite(db_path: Path, gateway_cls: type[Any]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Тест набора тулов через ToolRegistry и Gateway")
-    parser.add_argument("--db", type=Path, default=Path("test_tools_suite.db"))
+    parser.add_argument("--db", type=Path, help="новый путь для SQLite, если нужно сохранить тестовые данные")
     args = parser.parse_args()
-    run_suite(args.db, RegistryToolGateway)
+    if args.db is not None and (args.db.exists() or args.db.is_symlink()):
+        parser.error("--db должен указывать на новый файл")
+    with TemporaryDirectory(prefix="shopfloor-tools-") as directory:
+        run_suite(args.db or Path(directory) / "test_tools_suite.db", RegistryToolGateway)
     print("\nТестовый прогон завершён.")
 
 

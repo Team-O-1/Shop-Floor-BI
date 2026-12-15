@@ -14,13 +14,11 @@ from backend.rag.models import RagFilters, RagSearchResult
 
 
 class ToolContract(BaseModel):
-    """Base contract for all immutable Block 4 tool and port models."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
 
 def normalize_json_value(value: Any) -> JsonValue:
-    """Convert common DB/Python scalar types into strict JSON-safe values."""
     if value is None or isinstance(value, (bool, int, str)):
         return value
     if isinstance(value, float):
@@ -43,7 +41,6 @@ def normalize_json_value(value: Any) -> JsonValue:
 
 
 def normalize_table_rows(rows: Sequence[Mapping[str, Any]]) -> tuple[dict[str, JsonValue], ...]:
-    """Normalize a sequence of row mappings into JSON-safe dictionaries."""
     normalized: list[dict[str, JsonValue]] = []
     for row in rows:
         if not isinstance(row, Mapping):
@@ -53,7 +50,6 @@ def normalize_table_rows(rows: Sequence[Mapping[str, Any]]) -> tuple[dict[str, J
 
 
 class StoredResultTable(ToolContract):
-    """Tabular rows stored on the gateway side under a deterministic result_id."""
 
     result_id: str = Field(min_length=1)
     columns: tuple[str, ...] = ()
@@ -80,7 +76,6 @@ class StoredResultTable(ToolContract):
 
 
 class DatabaseQueryResult(ToolContract):
-    """Normalized read-only query result returned by DatabasePort."""
 
     columns: tuple[str, ...] = ()
     rows: tuple[dict[str, JsonValue], ...] = ()
@@ -108,7 +103,6 @@ class DatabaseQueryResult(ToolContract):
 
 
 class MetricMetadata(ToolContract):
-    """Metric specification exposed by the Block 3 semantic layer."""
 
     name: str = Field(min_length=1)
     formula_sql: str = ""
@@ -117,7 +111,6 @@ class MetricMetadata(ToolContract):
 
 
 class SchemaSnapshot(ToolContract):
-    """Read-only snapshot of tables, metrics, and business rules from SemanticLayer."""
 
     tables: dict[str, tuple[str, ...]] = Field(default_factory=dict)
     metrics: dict[str, MetricMetadata] = Field(default_factory=dict)
@@ -125,7 +118,6 @@ class SchemaSnapshot(ToolContract):
 
 
 class AnalyticsMetricItem(ToolContract):
-    """Single computed analytical output metric or finding returned by Block 5."""
 
     key: str = Field(min_length=1)
     label: str = Field(min_length=1)
@@ -135,7 +127,6 @@ class AnalyticsMetricItem(ToolContract):
 
 
 class AnalyticsOutput(ToolContract):
-    """Structured output returned by Block 5 analytical operations."""
 
     status: Literal["ok", "no_data", "incomplete", "failed"] = "ok"
     items: tuple[AnalyticsMetricItem, ...] = ()
@@ -153,7 +144,6 @@ class AnalyticsOutput(ToolContract):
 
 
 class KnowledgeBasePort(Protocol):
-    """Port to Block 2 domain search service over the shop-floor knowledge base."""
 
     def search_docs(
         self,
@@ -166,7 +156,6 @@ class KnowledgeBasePort(Protocol):
 
 
 class DatabasePort(Protocol):
-    """Port to Block 3 read-only SQL execution and semantic layer metadata."""
 
     def execute_query(
         self,
@@ -183,7 +172,6 @@ class DatabasePort(Protocol):
 
 
 class ResultStorePort(Protocol):
-    """Read-only port to tabular rows stored by result_id on the SqlToolGateway side."""
 
     def get_result(
         self,
@@ -195,7 +183,6 @@ class ResultStorePort(Protocol):
 
 
 class ResultStoreWriterPort(ResultStorePort, Protocol):
-    """Extended result store port allowing query/derived tools to persist rows by result_id."""
 
     def save_result(
         self,
@@ -207,7 +194,6 @@ class ResultStoreWriterPort(ResultStorePort, Protocol):
 
 
 class AnalyticsPort(Protocol):
-    """Port to Block 5 analytical and scenario computation engine."""
 
     def calculate_table(
         self,
@@ -311,7 +297,6 @@ class AnalyticsPort(Protocol):
 
 
 class IncidentActionCreate(ToolContract):
-    """Input payload for recording a shop-floor foreman corrective action card."""
 
     incident_id: str = Field(min_length=1, max_length=64)
     action_type: Literal[
@@ -332,7 +317,6 @@ class IncidentActionCreate(ToolContract):
 
 
 class IncidentActionRecord(ToolContract):
-    """Persisted foreman action card returned by IncidentActionWritePort."""
 
     action_id: str = Field(min_length=1)
     incident_id: str = Field(min_length=1)
@@ -349,7 +333,6 @@ class IncidentActionRecord(ToolContract):
 
 
 class IncidentActionWritePort(Protocol):
-    """Port to Block 3 persistence for recording foreman corrective action cards."""
 
     def record_incident_action(
         self,

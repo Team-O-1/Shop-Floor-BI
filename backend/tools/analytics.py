@@ -47,7 +47,6 @@ def load_result_tables(
     *,
     context: ToolContext,
 ) -> list[StoredResultTable]:
-    """Load stored tables by result_id or raise a safe ToolError if any is missing."""
     tables: list[StoredResultTable] = []
     for rid in result_ids:
         table = result_store.get_result(rid, context=context)
@@ -71,7 +70,6 @@ def finalize_analytics_output(
     result_store: ResultStorePort | None,
     extra_notes: Sequence[str] = (),
 ) -> ToolResult:
-    """Validate AnalyticsOutput, persist derived rows, and convert to ToolResult."""
     if not isinstance(output, AnalyticsOutput):
         raise ToolDependencyError("Модуль аналитики вернул некорректный формат результата.")
 
@@ -109,7 +107,6 @@ def finalize_analytics_output(
 
 
 class _BaseAnalyticsTool(BaseTool):
-    """Shared wrapper over ResultStorePort + Block 5 AnalyticsPort."""
 
     result_refs_field = "result_ids"
     min_result_ids: int = 1
@@ -146,11 +143,11 @@ class _BaseAnalyticsTool(BaseTool):
         params: Mapping[str, JsonValue],
         context: ToolContext,
     ) -> AnalyticsOutput:
-        """Invoke the corresponding Block 5 AnalyticsPort method."""
+        pass
 
     def _run(self, arguments: dict[str, JsonValue], context: ToolContext) -> ToolResult:
         raw_ids = arguments["result_ids"]
-        result_ids = [str(item) for item in raw_ids]  # type: ignore[union-attr]
+        result_ids = [str(item) for item in raw_ids]
         tables = load_result_tables(self._result_store, result_ids, context=context)
 
         derived_period = " / ".join(dict.fromkeys(tbl.period for tbl in tables if tbl.period))
@@ -166,11 +163,7 @@ class _BaseAnalyticsTool(BaseTool):
                 notes=("Исходная выборка не содержит строк для анализа.",),
             )
 
-        params = {
-            key: val
-            for key, val in arguments.items()
-            if key != "result_ids" and val is not None
-        }
+        params = {key: val for key, val in arguments.items() if key != "result_ids"}
         output = self._invoke_analytics(tables, params, context)
         return finalize_analytics_output(
             tool=self,
@@ -227,7 +220,6 @@ def _analytics_output_to_facts(
 
 
 class CalculateTableTool(_BaseAnalyticsTool):
-    """Run aggregations, KPIs, or ratios on a single stored result_id."""
 
     name = "calculate_table"
     description = (
@@ -274,7 +266,6 @@ class CalculateTableTool(_BaseAnalyticsTool):
 
 
 class ComparePeriodsTool(_BaseAnalyticsTool):
-    """Compare two stored result tables (baseline vs current) via AnalyticsPort."""
 
     name = "compare_periods"
     description = (
@@ -321,7 +312,6 @@ class ComparePeriodsTool(_BaseAnalyticsTool):
 
 
 class JoinResultsTool(_BaseAnalyticsTool):
-    """Join two or more stored result tables by common keys via AnalyticsPort."""
 
     name = "join_results"
     description = (
@@ -359,7 +349,6 @@ class JoinResultsTool(_BaseAnalyticsTool):
 
 
 class TransformTableTool(_BaseAnalyticsTool):
-    """Filter, sort, project, and limit a single stored result table via AnalyticsPort."""
 
     name = "transform_table"
     description = (
@@ -410,7 +399,6 @@ class TransformTableTool(_BaseAnalyticsTool):
 
 
 class DiagnoseAnomaliesTool(_BaseAnalyticsTool):
-    """Decompose deviations and test diagnostic hypotheses over stored results."""
 
     name = "diagnose_anomalies"
     description = (
@@ -449,7 +437,6 @@ class DiagnoseAnomaliesTool(_BaseAnalyticsTool):
 
 
 class DetectAnomaliesTool(_BaseAnalyticsTool):
-    """Detect statistical or threshold anomalies in a single stored result table."""
 
     name = "detect_anomalies"
     description = (
@@ -483,7 +470,6 @@ class DetectAnomaliesTool(_BaseAnalyticsTool):
 
 
 class ForecastShiftOutputTool(_BaseAnalyticsTool):
-    """Forecast shift production output or defect/downtime trend from a stored result."""
 
     name = "forecast_shift_output"
     description = (
@@ -520,7 +506,6 @@ class ForecastShiftOutputTool(_BaseAnalyticsTool):
 
 
 class RunWhatIfScenarioTool(_BaseAnalyticsTool):
-    """Simulate a shop-floor what-if scenario (output, constraints, and profit impact)."""
 
     name = "run_what_if_scenario"
     description = (
@@ -538,6 +523,13 @@ class RunWhatIfScenarioTool(_BaseAnalyticsTool):
             "type": "object",
             "properties": {
                 "result_ids": self._result_ids_schema(unique_items=True),
+                **{
+                    key: {"type": ["number", "null"], "minimum": 0, "maximum": 1_000_000_000}
+                    for key in (
+                        "good_units_per_hour", "downstream_capacity_qty", "remaining_demand_qty",
+                        "margin_per_unit", "implementation_cost",
+                    )
+                },
                 "scenario_name": {"type": "string", "minLength": 1, "maxLength": 120},
                 "scenario_type": {
                     "type": "string",
@@ -578,7 +570,6 @@ class RunWhatIfScenarioTool(_BaseAnalyticsTool):
 
 
 class CompareScenariosTool(_BaseAnalyticsTool):
-    """Compare two or more simulated what-if scenarios by profit, output, and constraints."""
 
     name = "compare_scenarios"
     description = (
@@ -643,7 +634,6 @@ _WIP_COLUMNS: tuple[str, ...] = (
 
 
 class FindBottleneckTool(BaseTool):
-    """Identify shop-floor bottleneck operations from production routes, WIP inventory, and metrics."""
 
     name = "find_bottleneck"
     description = (
@@ -698,7 +688,7 @@ class FindBottleneckTool(BaseTool):
             line_code=opt_str(arguments.get("line_code")),
             machine_code=opt_str(arguments.get("machine_code")),
             shift_name=opt_str(arguments.get("shift_name")),
-            shift_type=opt_str(arguments.get("shift_type")),  # type: ignore[arg-type]
+            shift_type=opt_str(arguments.get("shift_type")),
         )
         resolved = resolve_authorized_scope(context, scope_req, db=self._db)
 

@@ -32,7 +32,8 @@ class LLMModule:
 
 
 def build_llm_module(settings: LLMSettings, tool_gateway: ToolGateway, *, logger: Logger,
-                     provider: LLMProvider | None = None) -> LLMModule:
+                     provider: LLMProvider | None = None,
+                     terminal_tools: frozenset[str] = frozenset()) -> LLMModule:
     logger.info(f"[LLM]: Настройка провайдера {settings.provider}")
     if provider is None:
         if settings.provider == "gigachat" and settings.gigachat:
@@ -53,5 +54,6 @@ def build_llm_module(settings: LLMSettings, tool_gateway: ToolGateway, *, logger
         gateway=tool_gateway,
         limits=settings.limits,
         logger=logger,
+        terminal_tools=terminal_tools,
     )
     return LLMModule(agent, parser, SqlGenerator(client, logger), provider)

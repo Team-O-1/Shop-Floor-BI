@@ -130,7 +130,6 @@ def _scope_filter_properties() -> dict[str, Any]:
 
 
 class _BaseDatabaseTool(BaseTool):
-    """Shared base for Block 4 tools querying DatabasePort and persisting to ResultStorePort."""
 
     def __init__(
         self,
@@ -145,7 +144,6 @@ class _BaseDatabaseTool(BaseTool):
 
 
 class GetProductionMetricsTool(_BaseDatabaseTool):
-    """Query production output, plan deviation, and defect KPIs from production_metrics."""
 
     name = "get_production_metrics"
     description = (
@@ -208,7 +206,7 @@ class GetProductionMetricsTool(_BaseDatabaseTool):
             line_code=_opt_str(arguments.get("line_code")),
             machine_code=_opt_str(arguments.get("machine_code")),
             shift_name=_opt_str(arguments.get("shift_name")),
-            shift_type=_opt_str(arguments.get("shift_type")),  # type: ignore[arg-type]
+            shift_type=_opt_str(arguments.get("shift_type")),
         )
         resolved = resolve_authorized_scope(context, scope_req, db=self._db)
 
@@ -222,7 +220,7 @@ class GetProductionMetricsTool(_BaseDatabaseTool):
         else:
             group_by = [
                 str(dim)
-                for dim in raw_group_by  # type: ignore[union-attr]
+                for dim in raw_group_by
                 if _PROD_GROUP_MAP[str(dim)]["table"] in snapshot.tables
             ]
 
@@ -335,7 +333,10 @@ class GetProductionMetricsTool(_BaseDatabaseTool):
                 rows=filtered_res.rows,
                 period=period,
                 source_tool=self.name,
-                metadata={"group_by": group_by, "row_count": len(filtered_res.rows)},
+                metadata={
+                    "group_by": group_by, "row_count": len(filtered_res.rows),
+                    "truncated": filtered_res.truncated or len(filtered_res.rows) >= limit,
+                },
             ),
             context=context,
         )
@@ -428,7 +429,7 @@ def _build_production_sql(
         clauses.append("pm.recorded_at >= :start_at")
         params["start_at"] = start_at
     if end_at:
-        clauses.append("pm.recorded_at <= :end_at")
+        clauses.append("pm.recorded_at < :end_at")
         params["end_at"] = end_at
     if order_status:
         clauses.append("(LOWER(pm.order_status) = :order_status_lower OR pm.order_status = :order_status_orig)")
@@ -455,7 +456,7 @@ def _build_production_sql(
         order_sql = "planned_qty DESC"
 
     where_sql = f" WHERE {' AND '.join(clauses)}" if clauses else ""
-    group_sql = f" GROUP BY {', '.join(group_parts)}" if group_parts else ""
+    group_sql = f" GROUP BY {', '.join(group_parts)}" if group_parts else " HAVING COUNT(*) > 0"
     join_sql = f" {' '.join(joins)}" if joins else ""
     sql = (
         f"SELECT {', '.join(select_parts)} "
@@ -503,8 +504,8 @@ def _regroup_mock_production_rows(
         actual = bucket["actual_qty"]
         defect = bucket["defect_qty"]
         total_units = actual + defect
-        bucket["defect_rate_pct"] = round(100.0 * defect / total_units, 2) if total_units > 0 else 0.0
-        bucket["plan_deviation_pct"] = round(100.0 * (actual - planned) / planned, 2) if planned > 0 else 0.0
+        bucket["defect_rate_pct"] = round(100.0 * defect / total_units, 2) if total_units > 0 else None
+        bucket["plan_deviation_pct"] = round(100.0 * (actual - planned) / planned, 2) if planned > 0 else None
         grouped.append(bucket)
 
     target_sort = sort_by or "plan_deviation_pct"
@@ -536,8 +537,8 @@ def _build_production_facts(
         total_actual = sum(float(row.get("actual_qty") or 0) for row in rows)
         total_defect = sum(float(row.get("defect_qty") or 0) for row in rows)
         total_units = total_actual + total_defect
-        defect_rate = round(100.0 * total_defect / total_units, 2) if total_units > 0 else 0.0
-        plan_dev = round(100.0 * (total_actual - total_planned) / total_planned, 2) if total_planned > 0 else 0.0
+        defect_rate = round(100.0 * total_defect / total_units, 2) if total_units > 0 else None
+        plan_dev = round(100.0 * (total_actual - total_planned) / total_planned, 2) if total_planned > 0 else None
 
         scope_suffix = ""
         if len(rows) == 1:
@@ -601,7 +602,6 @@ def _clean_num(value: float) -> int | float:
 
 
 class GetDowntimeEventsTool(_BaseDatabaseTool):
-    """Query downtime events and root-cause aggregates from downtime_events."""
 
     name = "get_downtime_events"
     description = (
@@ -653,7 +653,7 @@ class GetDowntimeEventsTool(_BaseDatabaseTool):
             line_code=_opt_str(arguments.get("line_code")),
             machine_code=_opt_str(arguments.get("machine_code")),
             shift_name=_opt_str(arguments.get("shift_name")),
-            shift_type=_opt_str(arguments.get("shift_type")),  # type: ignore[arg-type]
+            shift_type=_opt_str(arguments.get("shift_type")),
         )
         resolved = resolve_authorized_scope(context, scope_req, db=self._db)
 
@@ -681,7 +681,7 @@ class GetDowntimeEventsTool(_BaseDatabaseTool):
         raw_group_by = arguments.get("group_by") or []
         group_by = [
             str(dim)
-            for dim in raw_group_by  # type: ignore[union-attr]
+            for dim in raw_group_by
             if _DOWNTIME_GROUP_MAP[str(dim)]["table"] in snapshot.tables
         ]
 
@@ -985,7 +985,6 @@ _CAPACITY_DEMAND_COLUMNS: tuple[str, ...] = (
 
 
 class GetShopFloorReferenceTool(_BaseDatabaseTool):
-    """Query shop-floor reference tables including equipment, calendar, economics, and capacity/demand."""
 
     name = "get_shop_floor_reference"
     description = (
@@ -1034,7 +1033,7 @@ class GetShopFloorReferenceTool(_BaseDatabaseTool):
             line_code=_opt_str(arguments.get("line_code")),
             machine_code=_opt_str(arguments.get("machine_code")),
             shift_name=_opt_str(arguments.get("shift_name")),
-            shift_type=_opt_str(arguments.get("shift_type")),  # type: ignore[arg-type]
+            shift_type=_opt_str(arguments.get("shift_type")),
         )
         has_entity_filter = any((scope_req.workshop_name, scope_req.line_code, scope_req.machine_code))
         require_entity_scope = ref_type != "shift_calendar" or has_entity_filter
@@ -1501,7 +1500,6 @@ def _build_reference_facts(
 
 
 class GetEventTimelineTool(_BaseDatabaseTool):
-    """Build a chronological timeline of production_metrics.recorded_at and downtime_events."""
 
     name = "get_event_timeline"
     description = (
@@ -1550,7 +1548,7 @@ class GetEventTimelineTool(_BaseDatabaseTool):
             line_code=_opt_str(arguments.get("line_code")),
             machine_code=_opt_str(arguments.get("machine_code")),
             shift_name=_opt_str(arguments.get("shift_name")),
-            shift_type=_opt_str(arguments.get("shift_type")),  # type: ignore[arg-type]
+            shift_type=_opt_str(arguments.get("shift_type")),
         )
         resolved = resolve_authorized_scope(context, scope_req, db=self._db)
 
@@ -1593,7 +1591,7 @@ class GetEventTimelineTool(_BaseDatabaseTool):
                 defect = float(row.get("defect_qty") or 0)
                 total = actual + defect
                 defect_pct = round(100.0 * defect / total, 2) if total > 0 else 0.0
-                plan_dev = round(100.0 * (actual - planned) / planned, 2) if planned > 0 else 0.0
+                plan_dev = round(100.0 * (actual - planned) / planned, 2) if planned > 0 else None
                 timeline.append(
                     {
                         "event_time": row.get("event_time"),
@@ -1741,7 +1739,7 @@ class GetEventTimelineTool(_BaseDatabaseTool):
             clauses.append("pm.recorded_at >= :start_at")
             params["start_at"] = start_at
         if end_at:
-            clauses.append("pm.recorded_at <= :end_at")
+            clauses.append("pm.recorded_at < :end_at")
             params["end_at"] = end_at
 
         where_sql = f" WHERE {' AND '.join(clauses)}" if clauses else ""
@@ -1880,7 +1878,6 @@ def _build_timeline_facts(
 
 
 class DescribeMetricTool(BaseTool):
-    """Describe metric formulas, units, and business rules from SemanticLayer.metrics."""
 
     name = "describe_metric"
     description = (

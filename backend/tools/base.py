@@ -35,7 +35,6 @@ _TRUNCATION_NOTE = (
 
 
 class ToolError(Exception):
-    """Domain error carrying a safe, non-sensitive message for ToolResult.notes."""
 
     def __init__(self, safe_message: str, *, status: ToolStatus = "failed") -> None:
         super().__init__(safe_message)
@@ -44,14 +43,12 @@ class ToolError(Exception):
 
 
 class ToolValidationError(ToolError):
-    """Raised when tool call arguments violate the declared JSON Schema."""
 
     def __init__(self, safe_message: str = "Аргументы вызова не соответствуют схеме инструмента.") -> None:
         super().__init__(safe_message, status="failed")
 
 
 class ToolScopeError(ToolError):
-    """Raised when requested entities are outside ToolContext.scope_ids."""
 
     def __init__(
         self,
@@ -61,18 +58,16 @@ class ToolScopeError(ToolError):
 
 
 class ToolDependencyError(ToolError):
-    """Raised when a required Block 2/3/5 dependency fails or is unavailable."""
 
     def __init__(self, safe_message: str = "Источник данных временно недоступен.") -> None:
         super().__init__(safe_message, status="failed")
 
 
 class ToolRegistrationError(ValueError):
-    """Raised when registering an invalid or conflicting tool in ToolRegistry."""
+    pass
 
 
 class ToolNotFoundError(ToolError, KeyError):
-    """Raised when looking up an unregistered tool name in ToolRegistry."""
 
     def __init__(self, tool_name: str) -> None:
         super().__init__(f"Инструмент '{tool_name}' не зарегистрирован.", status="failed")
@@ -97,7 +92,6 @@ def _find_forbidden_schema_ref(node: Any) -> str | None:
 
 
 def validate_tool_spec(spec: ToolSpec) -> None:
-    """Validate ToolSpec against Block 1 ToolCallingAgent invariants."""
     if not TOOL_NAME_RE.match(spec.name):
         raise ToolRegistrationError(f"Invalid tool name: {spec.name!r}")
     if spec.name in RESERVED_CONTROL_NAMES:
@@ -143,7 +137,6 @@ def validate_tool_spec(spec: ToolSpec) -> None:
 
 
 def validate_tool_arguments(spec: ToolSpec, arguments: Mapping[str, Any]) -> dict[str, JsonValue]:
-    """Validate call arguments against strict JSON constraints and spec.parameters."""
     if not isinstance(arguments, Mapping):
         raise ToolValidationError("Аргументы вызова должны быть JSON-объектом.")
     try:
@@ -163,7 +156,6 @@ def validate_tool_arguments(spec: ToolSpec, arguments: Mapping[str, Any]) -> dic
 
 
 def canonical_json(value: Any) -> str:
-    """Serialize a JSON-compatible object deterministically without NaN/Inf."""
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
@@ -175,7 +167,6 @@ def make_result_id(
     status: ToolStatus = "ok",
     discriminator: str = "",
 ) -> str:
-    """Create a deterministic result_id scoped to run, context, args, and outcome status."""
     try:
         args_repr = canonical_json(dict(arguments))
     except (TypeError, ValueError):
@@ -196,7 +187,6 @@ def make_result_id(
 
 
 def make_fact_id(result_id: str, key: str) -> str:
-    """Create a deterministic, collision-free fact_id scoped to a result_id."""
     cleaned = key.strip()
     if _SAFE_KEY_RE.match(cleaned):
         return f"{result_id}:{cleaned}"
@@ -216,7 +206,6 @@ def build_safe_error_result(
     discriminator: str = "",
     max_chars: int = DEFAULT_MAX_RESULT_CHARS,
 ) -> ToolResult:
-    """Build a deterministic, size-bounded error ToolResult without leaking internals."""
     result_id = make_result_id(
         tool_name,
         arguments,
@@ -312,7 +301,6 @@ def fit_tool_result_to_limit(
     max_chars: int = DEFAULT_MAX_RESULT_CHARS,
     mark_incomplete_on_truncate: bool = True,
 ) -> ToolResult:
-    """Bound serialized ToolResult JSON length strictly within max_chars."""
     if max_chars < 256:
         raise ValueError("max_chars must be at least 256")
     if _json_length(result) <= max_chars:
@@ -360,7 +348,6 @@ def fit_tool_result_to_limit(
 
 
 class ToolHandler(Protocol):
-    """Unified tool interface consumed by ToolRegistry."""
 
     name: str
 
@@ -372,7 +359,6 @@ class ToolHandler(Protocol):
 
 
 class BaseTool(ABC):
-    """Template base class providing validation, deterministic IDs, limits, and safe errors."""
 
     name: str
     description: str
@@ -387,11 +373,11 @@ class BaseTool(ABC):
 
     @abstractmethod
     def parameters_schema(self, context: ToolContext) -> dict[str, Any]:
-        """Return a flat Draft 2020-12 JSON Schema for the tool arguments."""
+        pass
 
     @abstractmethod
     def _run(self, arguments: dict[str, JsonValue], context: ToolContext) -> ToolResult:
-        """Execute domain logic using validated arguments and return a ToolResult."""
+        pass
 
     def spec(self, context: ToolContext) -> ToolSpec:
         tool_spec = ToolSpec(
@@ -404,7 +390,6 @@ class BaseTool(ABC):
         return tool_spec
 
     def execute(self, arguments: Mapping[str, JsonValue], context: ToolContext) -> ToolResult:
-        """Validate arguments, execute safely, enforce size limits, and sanitize failures."""
         try:
             tool_spec = self.spec(context)
             validated_args = validate_tool_arguments(tool_spec, arguments)
@@ -513,7 +498,6 @@ def _strip_optional(value: Any) -> Any:
 
 
 class ScopeHierarchyEntry(ToolContract):
-    """Single machine -> line -> workshop link for hierarchical scope resolution."""
 
     machine_code: str | None = None
     line_code: str | None = None
@@ -527,7 +511,6 @@ class ScopeHierarchyEntry(ToolContract):
 
 
 class ScopeRequest(ToolContract):
-    """Requested shop-floor scope filters extracted from tool arguments."""
 
     workshop_name: str | None = None
     line_code: str | None = None
@@ -542,7 +525,6 @@ class ScopeRequest(ToolContract):
 
 
 class ResolvedScope(ToolContract):
-    """Effective authorized DB filters produced by resolve_scope."""
 
     allowed: bool
     unrestricted: bool = False
@@ -556,7 +538,6 @@ class ResolvedScope(ToolContract):
 
 
 class DataCoverageReport(ToolContract):
-    """Data completeness and status assessment produced by check_data_coverage."""
 
     status: Literal["ok", "incomplete", "no_data"]
     row_count: int = Field(ge=0)
@@ -584,7 +565,6 @@ def _dedupe_tokens(values: Iterable[str | None]) -> tuple[str, ...]:
 
 
 def load_scope_hierarchy(db: DatabasePort) -> tuple[ScopeHierarchyEntry, ...]:
-    """Load machine/line/workshop hierarchy from DatabasePort when tables are present."""
     snapshot = db.get_schema_snapshot()
     if "machines" not in snapshot.tables:
         return ()
@@ -759,7 +739,6 @@ def resolve_scope(
     db: DatabasePort | None = None,
     fetch_hierarchy: bool = False,
 ) -> ResolvedScope:
-    """Resolve effective authorized filters by intersecting request filters with ToolContext.scope_ids."""
     if request is None:
         req = ScopeRequest()
     elif isinstance(request, ScopeRequest):
@@ -815,7 +794,6 @@ def check_data_coverage(
     expected_periods: Sequence[str] = (),
     required_fields: Sequence[str] = (),
 ) -> DataCoverageReport:
-    """Assess completeness of a database query result for status and diagnostic notes."""
     row_count = len(query_result.rows)
     if row_count == 0:
         return DataCoverageReport(

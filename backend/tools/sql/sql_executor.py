@@ -71,9 +71,12 @@ class SqlExecutor:
         db_connection_factory: Callable[[], Any] | None = None,
         mock_rows: list[dict[str, Any]] | None = None,
         max_facts_per_call: int = 100,
+        *,
+        max_rows: int | None = None,
     ) -> None:
         self.db_connection_factory = db_connection_factory
         self.max_facts_per_call = max_facts_per_call
+        self.max_rows = max_rows
         self.mock_rows: list[dict[str, Any]] = (
             mock_rows
             if mock_rows is not None
@@ -93,18 +96,20 @@ class SqlExecutor:
             ]
         )
 
-    @staticmethod
-    def _fetch_rows(conn: Any, sql: str, params: dict[str, Any]) -> tuple[list[str], list[dict[str, Any]]]:
+    def _fetch_rows(
+        self, conn: Any, sql: str, params: dict[str, Any]
+    ) -> tuple[list[str], list[dict[str, Any]], bool]:
         cursor = conn.cursor()
         try:
             cursor.execute(sql, params)
-            raw_rows = cursor.fetchall()
+            raw_rows = cursor.fetchall() if self.max_rows is None else cursor.fetchmany(self.max_rows + 1)
+            truncated = self.max_rows is not None and len(raw_rows) > self.max_rows
             col_names = [desc[0] for desc in (cursor.description or [])]
             rows = [
                 r if isinstance(r, dict) else dict(zip(col_names, r))
-                for r in raw_rows
+                for r in raw_rows[:self.max_rows]
             ]
-            return col_names, rows
+            return col_names, rows, truncated
         finally:
             close_cursor = getattr(cursor, "close", None)
             if callable(close_cursor):
@@ -116,10 +121,9 @@ class SqlExecutor:
         started = time.perf_counter()
 
         if self.db_connection_factory is not None:
-            conn = self.db_connection_factory()
             try:
-                with closing(conn):
-                    col_names, rows = self._fetch_rows(conn, sql, params or {})
+                with closing(self.db_connection_factory()) as conn:
+                    col_names, rows, truncated = self._fetch_rows(conn, sql, params or {})
                 elapsed_ms = round(
                     (time.perf_counter() - started) * 1000.0, 2
                 )
@@ -128,6 +132,7 @@ class SqlExecutor:
                     "columns": col_names,
                     "rows": rows,
                     "row_count": len(rows),
+                    "truncated": truncated,
                     "execution_time_ms": elapsed_ms,
                     "is_mocked": False,
                     "error": None,

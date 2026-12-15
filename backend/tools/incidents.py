@@ -71,7 +71,6 @@ _ACTION_COLUMNS: tuple[str, ...] = (
 
 
 class GetOpenIncidentsTool(BaseTool):
-    """Query open and active shop-floor incident cards with linked action summaries."""
 
     name = "get_open_incidents"
     description = (
@@ -127,7 +126,7 @@ class GetOpenIncidentsTool(BaseTool):
             line_code=opt_str(arguments.get("line_code")),
             machine_code=opt_str(arguments.get("machine_code")),
             shift_name=opt_str(arguments.get("shift_name")),
-            shift_type=opt_str(arguments.get("shift_type")),  # type: ignore[arg-type]
+            shift_type=opt_str(arguments.get("shift_type")),
         )
         resolved = resolve_authorized_scope(context, scope_req, db=self._db)
 
@@ -406,7 +405,6 @@ def _build_incident_facts(
 
 
 class RecordIncidentActionTool(BaseTool):
-    """Record a foreman corrective action card linked to an open incident."""
 
     name = "record_incident_action"
     description = (
@@ -493,7 +491,7 @@ class RecordIncidentActionTool(BaseTool):
                 if not scoped_inc.rows:
                     raise ToolScopeError("Нет доступа к инциденту за пределами разрешённой области.")
                 inc_row = scoped_inc.rows[0]
-                inc_machine = opt_str(inc_row.get("machine_code"))  # type: ignore[arg-type]
+                inc_machine = opt_str(inc_row.get("machine_code"))
                 if requested_machine and inc_machine and requested_machine.casefold() != inc_machine.casefold():
                     raise ToolValidationError(
                         f"Станок '{requested_machine}' не совпадает со станком инцидента '{inc_machine}'."
@@ -502,8 +500,8 @@ class RecordIncidentActionTool(BaseTool):
                 resolve_authorized_scope(
                     context,
                     ScopeRequest(
-                        workshop_name=opt_str(inc_row.get("workshop_name")),  # type: ignore[arg-type]
-                        line_code=opt_str(inc_row.get("line_code")),  # type: ignore[arg-type]
+                        workshop_name=opt_str(inc_row.get("workshop_name")),
+                        line_code=opt_str(inc_row.get("line_code")),
                         machine_code=target_machine,
                     ),
                     db=self._db,
@@ -512,12 +510,12 @@ class RecordIncidentActionTool(BaseTool):
 
         payload = IncidentActionCreate(
             incident_id=incident_id,
-            action_type=action_type,  # type: ignore[arg-type]
+            action_type=action_type,
             action_description=action_description,
             performed_by=performed_by,
             machine_code=target_machine,
             expected_effect=expected_effect,
-            new_incident_status=new_status,  # type: ignore[arg-type]
+            new_incident_status=new_status,
             applied_at=applied_at,
         )
         record = self._writer.record_incident_action(payload, context=context)
@@ -621,7 +619,6 @@ class RecordIncidentActionTool(BaseTool):
 
 
 class EvaluateActionEffectTool(BaseTool):
-    """Evaluate quantitative before/after impact of a foreman corrective action."""
 
     name = "evaluate_action_effect"
     description = (
@@ -678,7 +675,7 @@ class EvaluateActionEffectTool(BaseTool):
             line_code=opt_str(arguments.get("line_code")),
             machine_code=opt_str(arguments.get("machine_code")),
             shift_name=opt_str(arguments.get("shift_name")),
-            shift_type=opt_str(arguments.get("shift_type")),  # type: ignore[arg-type]
+            shift_type=opt_str(arguments.get("shift_type")),
         )
         resolved = resolve_authorized_scope(context, scope_req, db=self._db)
 
@@ -740,17 +737,17 @@ class EvaluateActionEffectTool(BaseTool):
 
                     first_action = actions_res.rows[0]
                     target_machine = scope_req.machine_code or opt_str(
-                        first_action.get("machine_code")  # type: ignore[arg-type]
+                        first_action.get("machine_code")
                     )
                     target_line = scope_req.line_code or (
                         None
                         if target_machine
-                        else opt_str(first_action.get("line_code"))  # type: ignore[arg-type]
+                        else opt_str(first_action.get("line_code"))
                     )
                     target_workshop = scope_req.workshop_name or (
                         None
                         if (target_machine or target_line)
-                        else opt_str(first_action.get("workshop_name"))  # type: ignore[arg-type]
+                        else opt_str(first_action.get("workshop_name"))
                     )
                     context_scope = ScopeRequest(
                         workshop_name=target_workshop,

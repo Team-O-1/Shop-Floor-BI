@@ -4,6 +4,7 @@ import argparse
 from contextlib import closing
 from pathlib import Path
 import sqlite3
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -423,10 +424,12 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    if args.mode in ("all", "own"):
-        run_own_db_suite(Path("test_own_shop_floor.db"))
-    if args.mode in ("all", "external"):
-        run_external_db_suite(Path("test_external_random.db"))
+    with TemporaryDirectory(prefix="shopfloor-sql-") as directory:
+        root = Path(directory)
+        if args.mode in ("all", "own"):
+            run_own_db_suite(root / "test_own_shop_floor.db")
+        if args.mode in ("all", "external"):
+            run_external_db_suite(root / "test_external_random.db")
 
     print("\nВсе выбранные сценарии успешно завершены.")
 

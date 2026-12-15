@@ -55,7 +55,6 @@ def _parse_frontmatter(lines: list[str], *, source: str) -> tuple[dict[str, str 
 
 
 def parse_markdown_document(text: str, *, source: str) -> RagDocument:
-    """Parse a markdown document with flat key-value frontmatter into a RagDocument."""
     normalized = text.replace("\r\n", "\n").replace("\r", "\n")
     lines = normalized.split("\n")
     meta, end_idx = _parse_frontmatter(lines, source=source)
@@ -69,7 +68,7 @@ def parse_markdown_document(text: str, *, source: str) -> RagDocument:
         line_code=meta.get("line_code"),
         workshop_name=meta.get("workshop_name"),
         shift_name=meta.get("shift_name"),
-        doc_type=meta["doc_type"],  # type: ignore[arg-type]
+        doc_type=meta["doc_type"],
         timestamp=meta["timestamp"] or "",
     )
     return RagDocument(
@@ -82,7 +81,6 @@ def parse_markdown_document(text: str, *, source: str) -> RagDocument:
 
 
 def load_knowledge_base(kb_dir: Path) -> tuple[RagDocument, ...]:
-    """Load and validate all markdown documents from the knowledge base directory."""
     if not kb_dir.exists():
         raise FileNotFoundError(f"Knowledge base directory not found: {kb_dir}")
     if not kb_dir.is_dir():
@@ -197,7 +195,6 @@ def chunk_document(
     max_chunk_chars: int = 600,
     overlap_chars: int = 80,
 ) -> tuple[RagChunk, ...]:
-    """Split a RagDocument into deterministic section-aware chunks preserving metadata."""
     if max_chunk_chars < 100:
         raise ValueError("max_chunk_chars must be at least 100")
     if overlap_chars < 0 or overlap_chars >= max_chunk_chars:
@@ -236,7 +233,6 @@ def chunk_documents(
     max_chunk_chars: int = 600,
     overlap_chars: int = 80,
 ) -> tuple[RagChunk, ...]:
-    """Chunk an iterable of RagDocument objects and ensure globally unique chunk_ids."""
     all_chunks: list[RagChunk] = []
     seen_chunk_ids: set[str] = set()
 

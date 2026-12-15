@@ -45,7 +45,6 @@ def build_default_tools(
     incident_writer: IncidentActionWritePort | None = None,
     max_result_chars: int = DEFAULT_MAX_RESULT_CHARS,
 ) -> tuple[BaseTool, ...]:
-    """Instantiate all Block 4 tools available for the provided Block 2/3/5 ports."""
     if analytics is not None and result_store is None:
         raise ValueError("result_store is required when analytics port is provided")
 
@@ -77,7 +76,7 @@ def build_default_tools(
 
     resolved_writer: IncidentActionWritePort | None = incident_writer
     if resolved_writer is None and db is not None and callable(getattr(db, "record_incident_action", None)):
-        resolved_writer = db  # type: ignore[assignment]
+        resolved_writer = db
     if resolved_writer is not None:
         tools.append(
             RecordIncidentActionTool(
@@ -139,7 +138,6 @@ def build_default_registry(
     incident_writer: IncidentActionWritePort | None = None,
     max_result_chars: int = DEFAULT_MAX_RESULT_CHARS,
 ) -> ToolRegistry:
-    """Create and validate a ToolRegistry populated with all available Block 4 tools."""
     tools = build_default_tools(
         kb=kb,
         db=db,

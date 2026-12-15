@@ -25,13 +25,11 @@ def _require_non_blank(value: str) -> str:
 
 
 class RagContract(BaseModel):
-    """Base contract for all immutable RAG data models."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
 
 class RagChunkMetadata(RagContract):
-    """Domain metadata attached to every knowledge base document and chunk."""
 
     machine_code: str | None = None
     line_code: str | None = None
@@ -54,7 +52,6 @@ class RagChunkMetadata(RagContract):
 
 
 class RagDocument(RagContract):
-    """Parsed knowledge base document prior to chunking."""
 
     doc_id: str = Field(min_length=1)
     title: str = Field(min_length=1)
@@ -69,7 +66,6 @@ class RagDocument(RagContract):
 
 
 class RagChunk(RagContract):
-    """Deterministic text chunk produced by the knowledge base chunker."""
 
     doc_id: str = Field(min_length=1)
     chunk_id: str = Field(min_length=1)
@@ -91,13 +87,11 @@ class RagChunk(RagContract):
 
 
 class RagDocumentChunk(RagChunk):
-    """Scored knowledge base chunk returned by the RAG retriever."""
 
     score: float = Field(default=0.0, ge=0.0)
 
 
 class RagFilters(RagContract):
-    """Optional metadata filters for narrowing RAG retrieval."""
 
     machine_code: str | None = None
     line_code: str | None = None
@@ -112,7 +106,6 @@ class RagFilters(RagContract):
 
 
 class RagSearchResult(RagContract):
-    """Result container returned by the RAG search service."""
 
     query: str
     chunks: tuple[RagDocumentChunk, ...] = ()

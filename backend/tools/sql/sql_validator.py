@@ -85,9 +85,7 @@ class SqlValidator:
             cleaned = cleaned[:-1].strip()
 
         upper_sql = cleaned.upper()
-        if not (
-            upper_sql.startswith("SELECT ") or upper_sql.startswith("WITH ")
-        ):
+        if not re.match(r"^(?:SELECT|WITH)\s", upper_sql):
             errors.append(
                 "Разрешены только SELECT / WITH запросы "
                 "(только чтение данных)."
