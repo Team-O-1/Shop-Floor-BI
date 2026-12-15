@@ -928,14 +928,13 @@ def test_incidents_workflow_get_record_and_evaluate_effect() -> None:
 
 def test_step23_backwards_compat_6table_db_and_what_if_assumptions() -> None:
     class _SixTableDb:
-        def __init__(self) -> None:
-            self._semantic = SemanticLayer()
-
         def execute_query(self, sql, params=None, *, allowed_tables=(), limit=None) -> DatabaseQueryResult:
             return DatabaseQueryResult(columns=(), rows=())
 
         def get_schema_snapshot(self) -> SchemaSnapshot:
-            return SchemaSnapshot(tables={k: tuple(v) for k, v in self._semantic.tables.items()})
+            semantic = SemanticLayer()
+            core_tables = ("workshops", "lines", "machines", "shifts", "production_metrics", "downtime_events")
+            return SchemaSnapshot(tables={name: tuple(semantic.tables[name]) for name in core_tables})
 
     store = _InMemoryResultStore()
     store.save_result(
@@ -956,6 +955,7 @@ def test_step23_backwards_compat_6table_db_and_what_if_assumptions() -> None:
         UNRESTRICTED_CTX,
     )
     assert missing_econ.status == "failed"
+    assert any("unit_economics" in note for note in missing_econ.notes)
 
     # Explicit what-if assumptions work even before unit_economics / capacity_and_demand exist
     scen_assumed = registry.execute(

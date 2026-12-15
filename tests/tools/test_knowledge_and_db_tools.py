@@ -44,15 +44,22 @@ class _InMemoryResultStore:
 
 
 class _SqliteSemanticDatabase:
-    """In-memory SQLite DB matching SemanticLayer 6-table schema and validating all SQL via SqlValidator."""
+    """In-memory SQLite DB with the six core tables and SQL validation."""
 
     def __init__(self) -> None:
         self._semantic = SemanticLayer()
-        self._validator = SqlValidator(allowed_tables=self._semantic.tables.keys())
         self.executed_sql: list[str] = []
         self._conn = sqlite3.connect(":memory:")
         self._conn.row_factory = sqlite3.Row
         self._seed()
+        self._tables = {
+            table["name"]: tuple(
+                column["name"]
+                for column in self._conn.execute("SELECT name FROM pragma_table_info(?) ORDER BY cid", (table["name"],))
+            )
+            for table in self._conn.execute("SELECT name FROM sqlite_schema WHERE type = 'table'")
+        }
+        self._validator = SqlValidator(allowed_tables=self._tables)
 
     def _seed(self) -> None:
         cur = self._conn.cursor()
@@ -221,7 +228,7 @@ class _SqliteSemanticDatabase:
 
     def get_schema_snapshot(self) -> SchemaSnapshot:
         return SchemaSnapshot(
-            tables={name: tuple(cols) for name, cols in self._semantic.tables.items()},
+            tables=self._tables,
             metrics={
                 name: MetricMetadata(
                     name=name,
@@ -465,7 +472,9 @@ def test_get_shop_floor_reference_sections_and_scope() -> None:
         WSA_CTX,
     )
     assert all_res.status == "ok"
-    assert any(r.get("ref_type") == "lines" for r in store.items[all_res.result_id].rows)
+    all_rows = store.items[all_res.result_id].rows
+    assert {row["ref_type"] for row in all_rows} == {"equipment", "lines", "workshops", "shift_calendar"}
+    assert {row["workshop_code"] for row in all_rows if "workshop_code" in row} == {"WS-A"}
 
 
 def test_get_event_timeline_merges_production_and_downtime_chronologically() -> None:
@@ -490,12 +499,14 @@ def test_describe_metric_exposes_enum_and_returns_semantic_layer_metadata() -> N
     registry = ToolRegistry([tool])
 
     spec = registry.list_specs(UNRESTRICTED_CTX)[0]
-    assert spec.parameters["properties"]["metric_name"]["enum"] == [
+    expected_metrics = [
+        "avg_queue_wait_min",
         "defect_rate_pct",
         "plan_deviation_pct",
         "total_downtime_min",
-        "all",
+        "total_wip_qty",
     ]
+    assert spec.parameters["properties"]["metric_name"]["enum"] == [*expected_metrics, "all"]
 
     res = registry.execute(
         ToolCall(name="describe_metric", arguments={"metric_name": "defect_rate_pct"}),
@@ -510,4 +521,10 @@ def test_describe_metric_exposes_enum_and_returns_semantic_layer_metadata() -> N
         UNRESTRICTED_CTX,
     )
     assert all_res.status == "ok"
-    assert len(all_res.facts) >= 9
+    metric_sources = {
+        source_id
+        for fact in all_res.facts
+        for source_id in fact.source_ids
+        if source_id.startswith("semantic_layer:metrics:")
+    }
+    assert metric_sources == {f"semantic_layer:metrics:{name}" for name in expected_metrics}
