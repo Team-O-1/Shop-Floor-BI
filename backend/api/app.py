@@ -28,7 +28,6 @@ def frontend_origins(value: str) -> list[str]:
             or url.path or url.query or url.fragment or "*" in origin or any(c.isspace() for c in origin)
         ):
             raise ValueError("CORS_ORIGINS must contain HTTP(S) origins without credentials, paths or wildcards")
-        # Browsers omit default ports from the Origin header.
         host = url.hostname if ":" not in url.hostname else f"[{url.hostname}]"
         default_port = 443 if url.scheme == "https" else 80
         port = f":{url.port}" if url.port is not None and url.port != default_port else ""

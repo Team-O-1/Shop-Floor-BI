@@ -1,5 +1,3 @@
-"""Command-line entry point for the Shop Floor BI ASGI application."""
-
 import argparse
 import os
 

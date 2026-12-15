@@ -130,7 +130,6 @@ def _scope_filter_properties() -> dict[str, Any]:
 
 
 class _BaseDatabaseTool(BaseTool):
-    """Shared base for Block 4 tools querying DatabasePort and persisting to ResultStorePort."""
 
     def __init__(
         self,
@@ -145,7 +144,6 @@ class _BaseDatabaseTool(BaseTool):
 
 
 class GetProductionMetricsTool(_BaseDatabaseTool):
-    """Query production output, plan deviation, and defect KPIs from production_metrics."""
 
     name = "get_production_metrics"
     description = (
@@ -208,7 +206,7 @@ class GetProductionMetricsTool(_BaseDatabaseTool):
             line_code=_opt_str(arguments.get("line_code")),
             machine_code=_opt_str(arguments.get("machine_code")),
             shift_name=_opt_str(arguments.get("shift_name")),
-            shift_type=_opt_str(arguments.get("shift_type")),  # type: ignore[arg-type]
+            shift_type=_opt_str(arguments.get("shift_type")),
         )
         resolved = resolve_authorized_scope(context, scope_req, db=self._db)
 
@@ -222,7 +220,7 @@ class GetProductionMetricsTool(_BaseDatabaseTool):
         else:
             group_by = [
                 str(dim)
-                for dim in raw_group_by  # type: ignore[union-attr]
+                for dim in raw_group_by
                 if _PROD_GROUP_MAP[str(dim)]["table"] in snapshot.tables
             ]
 
@@ -604,7 +602,6 @@ def _clean_num(value: float) -> int | float:
 
 
 class GetDowntimeEventsTool(_BaseDatabaseTool):
-    """Query downtime events and root-cause aggregates from downtime_events."""
 
     name = "get_downtime_events"
     description = (
@@ -656,7 +653,7 @@ class GetDowntimeEventsTool(_BaseDatabaseTool):
             line_code=_opt_str(arguments.get("line_code")),
             machine_code=_opt_str(arguments.get("machine_code")),
             shift_name=_opt_str(arguments.get("shift_name")),
-            shift_type=_opt_str(arguments.get("shift_type")),  # type: ignore[arg-type]
+            shift_type=_opt_str(arguments.get("shift_type")),
         )
         resolved = resolve_authorized_scope(context, scope_req, db=self._db)
 
@@ -684,7 +681,7 @@ class GetDowntimeEventsTool(_BaseDatabaseTool):
         raw_group_by = arguments.get("group_by") or []
         group_by = [
             str(dim)
-            for dim in raw_group_by  # type: ignore[union-attr]
+            for dim in raw_group_by
             if _DOWNTIME_GROUP_MAP[str(dim)]["table"] in snapshot.tables
         ]
 
@@ -988,7 +985,6 @@ _CAPACITY_DEMAND_COLUMNS: tuple[str, ...] = (
 
 
 class GetShopFloorReferenceTool(_BaseDatabaseTool):
-    """Query shop-floor reference tables including equipment, calendar, economics, and capacity/demand."""
 
     name = "get_shop_floor_reference"
     description = (
@@ -1037,7 +1033,7 @@ class GetShopFloorReferenceTool(_BaseDatabaseTool):
             line_code=_opt_str(arguments.get("line_code")),
             machine_code=_opt_str(arguments.get("machine_code")),
             shift_name=_opt_str(arguments.get("shift_name")),
-            shift_type=_opt_str(arguments.get("shift_type")),  # type: ignore[arg-type]
+            shift_type=_opt_str(arguments.get("shift_type")),
         )
         has_entity_filter = any((scope_req.workshop_name, scope_req.line_code, scope_req.machine_code))
         require_entity_scope = ref_type != "shift_calendar" or has_entity_filter
@@ -1504,7 +1500,6 @@ def _build_reference_facts(
 
 
 class GetEventTimelineTool(_BaseDatabaseTool):
-    """Build a chronological timeline of production_metrics.recorded_at and downtime_events."""
 
     name = "get_event_timeline"
     description = (
@@ -1553,7 +1548,7 @@ class GetEventTimelineTool(_BaseDatabaseTool):
             line_code=_opt_str(arguments.get("line_code")),
             machine_code=_opt_str(arguments.get("machine_code")),
             shift_name=_opt_str(arguments.get("shift_name")),
-            shift_type=_opt_str(arguments.get("shift_type")),  # type: ignore[arg-type]
+            shift_type=_opt_str(arguments.get("shift_type")),
         )
         resolved = resolve_authorized_scope(context, scope_req, db=self._db)
 
@@ -1883,7 +1878,6 @@ def _build_timeline_facts(
 
 
 class DescribeMetricTool(BaseTool):
-    """Describe metric formulas, units, and business rules from SemanticLayer.metrics."""
 
     name = "describe_metric"
     description = (

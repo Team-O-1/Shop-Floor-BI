@@ -22,7 +22,6 @@ from backend.tools.ports import DatabasePort, KnowledgeBasePort
 
 
 class SearchDocsTool(BaseTool):
-    """Search the shop-floor knowledge base via Block 2 KnowledgeBasePort."""
 
     name = "search_docs"
     description = (
@@ -131,7 +130,7 @@ class SearchDocsTool(BaseTool):
                 line_code=scope_req.line_code,
                 workshop_name=scope_req.workshop_name,
                 shift_name=scope_req.shift_name,
-                doc_type=doc_type,  # type: ignore[arg-type]
+                doc_type=doc_type,
             )
         except ValidationError:
             raise ToolValidationError("Некорректные фильтры поиска в базе знаний.") from None

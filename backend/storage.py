@@ -15,7 +15,6 @@ from backend.tools.sql.sql_executor import SqlExecutor
 
 
 class SqliteDatabase:
-    """Read-only production data adapter, with a separate table allowlist per query."""
 
     def __init__(self, path: Path, semantic: SemanticLayer) -> None:
         self.path = path.resolve()
@@ -34,7 +33,6 @@ class SqliteDatabase:
 
         def authorize(action: int, arg1: str, arg2: str, schema: str, _source: str) -> int:
             if action == sqlite3.SQLITE_READ:
-                # SQLite may omit the schema for reads that do not access a column, such as COUNT(*).
                 allowed = schema in ("main", None) and arg1.casefold() in tables
             elif action == sqlite3.SQLITE_FUNCTION:
                 allowed = arg2.casefold() not in {"load_extension", "readfile", "writefile"}
@@ -72,7 +70,6 @@ class SqliteDatabase:
 
 
 class SqliteResultStore:
-    """Stores tables outside the analytical database and binds them to the session owner and scope."""
 
     def __init__(self, path: Path, dataset: str) -> None:
         self._path = path

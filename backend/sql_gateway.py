@@ -1,5 +1,3 @@
-"""Composition of the current registry's read-only Text-to-SQL tool for synthetic SQLite."""
-
 from backend.llm.contracts import SqlRequest
 from backend.llm.tasks.sql_generator import SqlGenerator
 from backend.storage import SqliteDatabase, SqliteResultStore

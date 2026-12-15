@@ -109,13 +109,11 @@ CREATE TABLE IF NOT EXISTS incident_actions (
 
 
 def init_tables(conn: sqlite3.Connection) -> None:
-    """Создаёт 6 новых таблиц для инструментов Блока 4."""
     conn.executescript(DDL_NEW_TABLES)
     conn.commit()
 
 
 def seed_sample_data(conn: sqlite3.Connection) -> None:
-    """Добавляет базовые тестовые записи (если таблицы ещё пустые)."""
     cur = conn.cursor()
 
     cur.execute("SELECT COUNT(*) FROM unit_economics")

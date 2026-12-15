@@ -129,7 +129,6 @@ class ShopFloorCalculations:
                 delta = value - previous if None not in (previous, value) else None
                 percentage_metric = metric.endswith("_pct")
                 if percentage_metric:
-                    # Percentage columns are meaningful directly only at the input grain.
                     previous = previous if len(before.get(key, ())) == 1 else None
                     value = value if len(after.get(key, ())) == 1 else None
                     delta = round(value - previous, 2) if None not in (value, previous) else None
@@ -141,7 +140,6 @@ class ShopFloorCalculations:
                     "delta": delta, "delta_unit": "п.п." if percentage_metric else "ед. метрики",
                     "relative_change_pct": relative,
                 })
-        # A percentage-point comparison does not have a relative-change column.
         if rows and all(str(row["metric"]).endswith("_pct") for row in rows):
             for row in rows:
                 del row["relative_change_pct"]

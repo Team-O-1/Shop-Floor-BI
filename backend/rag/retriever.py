@@ -79,7 +79,6 @@ _RU_SUFFIXES: tuple[str, ...] = (
 
 
 class EmbeddingProvider(Protocol):
-    """Protocol for optional dense embedding providers used by HybridRetriever."""
 
     def embed_texts(self, texts: Sequence[str]) -> Sequence[Sequence[float]]:
         ...
@@ -89,7 +88,6 @@ class EmbeddingProvider(Protocol):
 
 
 class RetrieverConfig(RagContract):
-    """Tuning parameters for hybrid lexical + vector retrieval."""
 
     lexical_weight: float = Field(default=0.7, ge=0.0, le=1.0)
     vector_weight: float = Field(default=0.3, ge=0.0, le=1.0)
@@ -109,7 +107,6 @@ class RetrieverConfig(RagContract):
 
 
 def sanitize_text(text: str) -> str:
-    """Remove control/invisible characters, HTML comments, and prompt-injection lines."""
     cleaned = text.replace("\r\n", "\n").replace("\r", "\n")
     cleaned = _CONTROL_CHARS_RE.sub("", cleaned)
     cleaned = _SCRIPT_STYLE_RE.sub("", cleaned)
@@ -147,7 +144,6 @@ def _stem_en_token(token: str) -> str:
 
 
 def tokenize(text: str) -> list[str]:
-    """Tokenize and lightly stem Russian/English text while preserving domain codes."""
     normalized = text.casefold().replace("ё", "е")
     tokens: list[str] = []
     for raw in _TOKEN_RE.findall(normalized):
@@ -268,7 +264,6 @@ def _matches_filters(chunk: RagChunk, filters: RagFilters | None) -> bool:
 
 
 class HybridRetriever:
-    """In-memory hybrid retriever combining BM25 lexical matching and optional vector similarity."""
 
     def __init__(
         self,
@@ -436,7 +431,6 @@ class HybridRetriever:
         filters: RagFilters | None = None,
         scope_ids: tuple[str, ...] = (),
     ) -> tuple[RagDocumentChunk, ...]:
-        """Search indexed chunks applying scope_ids, metadata filters, hybrid scoring, and sanitization."""
         if top_k < 1:
             raise ValueError("top_k must be at least 1")
 

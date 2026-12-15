@@ -1,5 +1,3 @@
-"""Versioned synthetic shop-floor cases. All stored timestamps are local Europe/Moscow time."""
-
 from contextlib import closing
 from datetime import date, datetime, time, timedelta
 from pathlib import Path

@@ -10,7 +10,6 @@ from backend.rag.retriever import EmbeddingProvider, HybridRetriever, RetrieverC
 
 
 class KnowledgeBaseService:
-    """Domain search service over the shop-floor knowledge base."""
 
     def __init__(self, retriever: HybridRetriever) -> None:
         self._retriever = retriever
@@ -25,7 +24,6 @@ class KnowledgeBaseService:
         embedding_provider: EmbeddingProvider | None = None,
         config: RetrieverConfig | None = None,
     ) -> KnowledgeBaseService:
-        """Load, chunk, and index all markdown knowledge base documents from a directory."""
         documents = load_knowledge_base(kb_dir)
         return cls.from_documents(
             documents,
@@ -45,7 +43,6 @@ class KnowledgeBaseService:
         embedding_provider: EmbeddingProvider | None = None,
         config: RetrieverConfig | None = None,
     ) -> KnowledgeBaseService:
-        """Chunk and index an in-memory sequence of RagDocument objects."""
         chunks = chunk_documents(
             documents,
             max_chunk_chars=max_chunk_chars,
@@ -65,7 +62,6 @@ class KnowledgeBaseService:
         embedding_provider: EmbeddingProvider | None = None,
         config: RetrieverConfig | None = None,
     ) -> KnowledgeBaseService:
-        """Build a KnowledgeBaseService directly from pre-chunked RagChunk items."""
         retriever = HybridRetriever(
             chunks,
             embedding_provider=embedding_provider,
@@ -84,7 +80,6 @@ class KnowledgeBaseService:
         filters: RagFilters | Mapping[str, Any] | None = None,
         scope_ids: Sequence[str] = (),
     ) -> RagSearchResult:
-        """Search knowledge base chunks with metadata filtering, scope enforcement, and sanitization."""
         if top_k < 1:
             raise ValueError("top_k must be at least 1")
 
