@@ -1,0 +1,10 @@
+**
+!Dockerfile
+!requirements-runtime.txt
+!backend/
+!backend/**
+!data/
+!data/knowledge_base/
+!data/knowledge_base/**
+**/__pycache__/
+**/*.py[cod]
