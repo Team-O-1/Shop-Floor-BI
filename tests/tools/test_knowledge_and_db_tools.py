@@ -247,7 +247,29 @@ class _MockedSqlExecutorDatabase:
 
     def __init__(self) -> None:
         self._semantic = SemanticLayer()
-        self._executor = SqlExecutor()
+        self._executor = SqlExecutor(mock_rows=[
+            {
+                "machine_code": "S-101",
+                "workshop_name": "Участок А",
+                "planned_qty": 1000,
+                "actual_qty": 960,
+                "defect_qty": 40,
+            },
+            {
+                "machine_code": "S-102",
+                "workshop_name": "Участок А",
+                "planned_qty": 1000,
+                "actual_qty": 720,
+                "defect_qty": 137,
+            },
+            {
+                "machine_code": "S-204",
+                "workshop_name": "Участок Б",
+                "planned_qty": 900,
+                "actual_qty": 693,
+                "defect_qty": 103,
+            },
+        ])
 
     def execute_query(
         self,
@@ -406,6 +428,7 @@ def test_get_production_metrics_filters_mocked_sql_executor_by_scope() -> None:
     assert len(rows) == 1
     assert rows[0]["workshop_name"] == "Участок А"
     assert rows[0]["planned_qty"] == 2000
+    assert rows[0]["actual_qty"] == 1680
 
 
 def test_get_downtime_events_long_filter_grouping_and_scope() -> None:
