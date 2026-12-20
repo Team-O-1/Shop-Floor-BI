@@ -1,0 +1,177 @@
+.metrics {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px;
+  margin-block: 24px 32px;
+}
+.metric { display: flex; flex-direction: column; justify-content: space-between; align-items: start; text-align: left; gap: 6px }
+.metric > span { font-size: 15px; font-weight: 470; color: var(--muted) }
+.metric strong { font-size: clamp(33px, 2.9vw, 48px); line-height: 1.17; letter-spacing: -.045em; font-weight: 630 }
+.metric strong small { letter-spacing: -.02em; font-size: 17px; color: var(--muted); margin-left: 6px; font-weight: 480 }
+.metric strong.missing-value { color: var(--muted); font-size: 17px; font-weight: 510; letter-spacing: -.02em; margin-bottom: 6px }
+.metric.red strong { color: #d33f43 }
+.metric.green strong { color: #068465 }
+.metric:hover > span { color: var(--blue) }
+.shift-chart {
+  container: chart / inline-size; min-width: 0;
+  --production: linear-gradient(165deg, #3455d9 0%, #4269ed 32%, #689bff 74%, #a1c5ff 100%);
+  --defect: #f3a452;
+  --plan: repeating-linear-gradient(to right, #7283a0 0 5px, transparent 5px 9px);
+  --downtime: #238795;
+  --loss: #f8a69e;
+}
+.chart-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px }
+.chart-head h2 { margin-right: auto }
+.coverage { font-size: 14px; color: var(--muted); text-align: left }
+.coverage.incomplete { color: #a55c09 }
+.coverage:hover { color: var(--blue) }
+.chart-layout { margin-top: 12px }
+.legend, .legend-events { display: flex; flex-wrap: wrap; align-items: center; gap: 8px clamp(14px, 2.6cqw, 32px) }
+.legend {
+  margin-bottom: 12px; color: #465873; font-size: 13px; font-weight: 450;
+}
+.legend :is(span, button) { display: inline-flex; gap: 7px; align-items: center; white-space: nowrap }
+.legend button b { font-variant-numeric: tabular-nums; font-weight: 480; color: var(--ink) }
+.legend button:hover, .legend button:hover b { color: var(--blue) }
+.legend i { width: 12px; height: 12px; border-radius: 4px }
+.legend .lg-plan { width: 18px; height: 2px; background: var(--plan) }
+.legend .lg-downtime { width: 16px; height: 5px; background: var(--downtime) }
+.lg-actual, .actual-bar { background: var(--production) }
+.lg-defect, .defect-bar { background: var(--defect) }
+.lg-loss { background: var(--loss) }
+.no-data { background: repeating-linear-gradient(135deg, #ccd6e5 0 1.5px, #f2f5fa 1.5px 7px) }
+.plot-scroll { min-width: 0; padding: 14px 18px 32px 35px }
+.plot {
+  display: flex; height: clamp(200px, 24vh, 316px); position: relative; isolation: isolate;
+  font-variant-numeric: tabular-nums; font-size: 12px;
+}
+.expanded-chart .plot { height: clamp(220px, 51vh, 540px) }
+.gridline { position: absolute; left: 0; right: 0; height: 1px; background: #ecf0f6; pointer-events: none }
+.gridline:first-child { background: #dbe3ef }
+.gridline span, .x-label { color: var(--muted); position: absolute; white-space: nowrap; font-weight: 430 }
+.gridline span { right: calc(100% + 10px); transform: translateY(-50%) }
+.x-label { top: calc(100% + 11px); left: 0; transform: translateX(-50%) }
+.final-hour { left: 100% }
+.downtime-region {
+  position: absolute; inset-block: 0; pointer-events: none; border-radius: 8px 8px 0 0;
+  background: linear-gradient(#d9f1f4, #e9f8fa00 84%);
+}
+.downtime-region::before {
+  content: ''; display: block; width: 100%; height: 5px; border-radius: 6px; background: var(--downtime);
+}
+.plan-line {
+  position: absolute; left: 0; width: 100%; height: 1.5px; background: var(--plan); pointer-events: none;
+}
+.hour { flex: 1; min-width: 0; position: relative; padding: 0; cursor: pointer }
+.hour:is(:hover, :focus-visible) .x-label { color: var(--blue) }
+.hour:is(:hover, :focus-visible) .actual-bar { filter: saturate(1.2) brightness(.95) }
+.actual-bar, .defect-bar, .bar-missing { position: absolute; bottom: 0; border-radius: 8px 8px 0 0 }
+.actual-bar, .actual-label, .hour-loss-bar { left: 14%; width: 55% }
+.hour-loss-bar {
+  position: absolute; bottom: var(--bar-y); pointer-events: none; border-radius: 5px 5px 0 0;
+  background: linear-gradient(var(--loss), #ffcfc7 16px, #ffefeb 100%);
+}
+.hour-loss-bar + .actual-bar:not(.zero) { border-radius: 2px 2px 0 0 }
+.actual-bar { height: var(--bar-y) }
+.actual-bar.zero { height: 3px; border-radius: 2px; background: #5684f5 }
+.actual-label {
+  position: absolute; bottom: var(--bar-y); transform: translateY(calc(100% + 8px));
+  font-weight: 580; color: white; font-size: 13px; text-align: center;
+}
+.actual-bar:is(.zero, .short) + .actual-label { color: var(--ink); transform: translateY(-6px) }
+.defect-bar { width: 12%; left: 75%; min-height: 2px; border-radius: 4px 4px 0 0 }
+.defect-bar b {
+  position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(100% + 4px);
+  color: #97561f; font-size: 11px; font-weight: 580;
+}
+.bar-missing { inset-inline: 14%; height: 80% }
+.hour-tooltip {
+  display: grid; position: absolute; top: 10px; left: calc(100% + 4px); z-index: 5; gap: 6px;
+  padding: 14px 16px; border-radius: 14px; background: #192640; color: white; font-size: 13px; font-weight: 400;
+  min-width: 162px; pointer-events: none; text-align: left; box-shadow: 0 6px 20px #1d346522;
+}
+.hour-tooltip.align-left { left: auto; right: calc(100% + 4px) }
+.hour-tooltip span { display: flex; justify-content: space-between; gap: 12px; white-space: nowrap }
+.hour-tooltip b, .hour-tooltip strong { font-weight: 570 }
+.overlap { margin-top: 15px; color: var(--muted); font-size: 14px }
+@media (min-width: 961px) {
+  .shift-report :is(.shift-chart, .chart-layout, .plot-scroll) { display: flex; flex-direction: column; flex: 1 0 auto }
+  .shift-report .plot { flex: 1 0 auto }
+}
+@media (max-height: 810px) and (min-width: 961px) {
+  .metrics { margin: 24px 0 }
+  .plot { height: 188px }
+  .verdict { margin-top: 18px }
+}
+@media (max-height: 740px) and (min-width: 961px) {
+  .shift-report { padding-block: 20px }
+  .shift-report .metrics { margin: 17px 0 18px }
+  .chart-layout { margin-top: 6px }
+  .plot { height: 162px }
+  .legend { margin-bottom: 6px }
+  .shift-report .verdict { padding-top: 12px }
+  .shift-report .verdict .answer { margin-bottom: 0 }
+  .shift-report .summary-links { margin-top: 10px }
+}
+@media (max-width: 1160px) {
+  .metric > span { font-size: 14px }
+  .metric strong { font-size: 31px }
+  .metric strong small { font-size: 15px }
+  .metric strong.missing-value { font-size: 15px }
+}
+@container chart (min-width: 840px) {
+  .legend { font-size: 14px }
+  .actual-label { font-size: 14px }
+}
+@container chart (max-width: 655px) {
+  .legend, .legend-events { gap: 8px 14px }
+  .legend :is(span, button) { gap: 5px }
+  .actual-label { font-size: 12px }
+  .plot { font-size: 11px }
+}
+@container chart (max-width: 525px) {
+  .legend { font-size: 12px }
+  .bar-missing { inset-inline: 7% }
+  .actual-bar, .actual-label, .hour-loss-bar { left: 9%; width: 61% }
+  .actual-label { font-size: 11px }
+}
+@container chart (max-width: 449px) {
+  .plot { height: 188px }
+  .plot-scroll { padding-inline: 26px 15px }
+  .gridline span { right: calc(100% + 6px) }
+  .hour:nth-of-type(even) .x-label { display: none }
+  .actual-bar, .actual-label, .hour-loss-bar { left: 9%; width: 63%; border-radius: 5px 5px 0 0 }
+  .defect-bar { left: 78%; width: 14% }
+  .defect-bar b { font-size: 10px; left: 25% }
+  .actual-label { font-size: 10px }
+  .chart-head { gap: 6px }
+  .chart-head h2 { font-size: 17px }
+  .coverage { font-size: 13px }
+  .hour-tooltip { font-size: 12px; padding: 12px; min-width: 144px }
+}
+@container chart (max-width: 414px) {
+  .actual-bar:not(.zero) + .actual-label {
+    bottom: var(--label-y); transform: translateY(-4px); color: #234aa6; font-size: 11px;
+    display: flex; justify-content: center;
+  }
+}
+@container chart (max-width: 370px) {
+  .legend-events { align-items: start; gap: 8px 18px }
+  .legend-events button { display: grid; grid-template-columns: 16px 1fr; text-align: left; row-gap: 0 }
+  .legend-events b { grid-column: 2 }
+  .hour-tooltip { left: 0 }
+  .hour-tooltip.align-left { right: 0 }
+  .hour:nth-of-type(4) .hour-tooltip { left: -20px }
+  .hour:nth-of-type(5) .hour-tooltip { right: -20px }
+}
+@container chart (max-width: 319px) {
+  .chart-head h2 { flex-basis: 100% }
+  .coverage { margin-right: auto }
+  .plot { font-size: 10px }
+  .legend { gap: 8px 12px }
+}
+@media (max-width: 630px) {
+  .metrics { grid-template-columns: 1fr 1fr; gap: 17px 10px; margin-block: 22px 27px }
+  .metric { gap: 3px }
+  .metric strong { font-size: 28px }
+  .metric strong.missing-value { font-size: 14px }
+  .metric > span { font-size: 13px }
+}

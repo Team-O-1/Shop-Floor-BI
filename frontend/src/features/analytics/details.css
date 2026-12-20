@@ -1,0 +1,19 @@
+.heat { overflow-x:auto; padding:6px 0 12px }
+.heat>div { display:flex; width:max-content; gap:3px; align-items:center; padding:2px }
+.heat b { position:sticky; left:0; width:60px; padding:5px 0; background:white; z-index:1 }
+.heat button { width:29px; height:32px; justify-content:center; border-radius:5px; margin:0; font-size:11px;
+  background:repeating-linear-gradient(45deg,#dce5f1,#dce5f1 2px,#f5f8fc 2px,#f5f8fc 5px) }
+.heat button:hover { outline:2px solid #2655bd }
+.gantt { display:grid; grid-template-columns:200px 1fr 170px; gap:8px; align-items:center; margin-bottom:6px; font-size:13px }
+.gantt div { height:32px; position:relative; background:#edf3fb; border-radius:6px }
+.gantt button { background:#2366bb; color:white; margin:0; position:absolute; height:100%; overflow:hidden; padding:2px; white-space:nowrap; border-radius:5px }
+@media(max-width:750px) { .gantt { grid-template-columns:1fr; gap:2px } }
+
+.audit-cards,.cause-map { display:grid; gap:9px; grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr)); margin:12px 0 }
+.audit-cards>button,.cause-map>button { display:flex; flex-direction:column; text-align:left; justify-content:center; align-items:stretch; padding:12px; gap:7px; border-radius:10px; margin:0 }
+.audit-cards>button { padding:18px; font-size:14px; gap:10px }
+.audit-cards b { font-size:21px; color:#174fba }
+.audit-cards small { font-size:13px; font-weight:450 }
+.cause-map { border-top:2px solid #2b65b1; padding-top:6px }
+.cause-map>button { position:relative; justify-content:flex-start; font-weight:400 }
+.cause-map>button:before { content:""; position:absolute; bottom:100%; left:50%; width:2px; height:7px; background:#2b65b1 }
