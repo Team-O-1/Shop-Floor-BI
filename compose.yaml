@@ -1,0 +1,35 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env.deploy
+    environment:
+      SHOPFLOOR_HOST: 0.0.0.0
+      PORT: "8000"
+      LLM_PROVIDER: "${SHOPFLOOR_LLM_PROVIDER:-demo}"
+    ports:
+      - "127.0.0.1:${SHOPFLOOR_LOCAL_PORT:-8000}:8000"
+    volumes:
+      - shift-watch:/app/.shopfloor
+      - type: bind
+        source: ./russian_trusted_root_ca.pem
+        target: /etc/shop-floor-bi/gigachat-ca.pem
+        read_only: true
+        bind:
+          create_host_path: false
+
+  xtunnel:
+    image: ghcr.io/xtnnl/xtunnel-agent:v4.3.1
+    restart: unless-stopped
+    env_file: .env.xtunnel
+    environment:
+      XTUNNEL_TARGET: http://app:8000
+    volumes:
+      - xtunnel-data:/var/lib/xtunnel
+    depends_on:
+      app:
+        condition: service_healthy
+
+volumes:
+  shift-watch:
+  xtunnel-data:
