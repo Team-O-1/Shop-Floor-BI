@@ -1,0 +1,21 @@
+.studio-inner button:not(.select-trigger) { display:inline-flex; align-items:center; gap:7px; color:#304c72; padding:9px 13px;
+  font-size:13px; font-weight:560; border-radius:9px; background:#edf3fb }
+.studio-inner button:not(.select-trigger):enabled:hover { color:#174fba; background:#e2ecfe }
+.studio-inner { padding:20px; font-size:14px; margin-block:10px 16px; line-height:1.55; min-width:0 }
+.studio-inner p { color:#4e617c; margin:9px 0 }
+.studio-inner h3,.studio-inner h2 { font-size:17px; margin:0 0 8px; line-height:1.4 }
+.studio-inner button:not(.select-trigger) { margin:4px 8px 4px 0 }
+.studio-inner button.run { background:#2355c7; color:white }
+.studio-inner button:disabled { opacity:.55 }
+.studio-inner article { padding:10px 0; min-width:0; overflow-wrap:anywhere; border-top:1px solid var(--border) }
+.desk-grid>article { border-top:0 }
+.desk-grid,.desk-form { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); gap:18px }
+.desk-form { grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr)); gap:10px; margin:12px 0 }
+.desk-form label { display:grid; align-content:end; gap:6px; color:#40516c; font-size:13px; min-width:0 }
+.studio-inner input:not([type=hidden]),.studio-inner textarea { width:100%; padding:9px; border:1px solid #ccd7e6;
+  color:#223856; background:white; border-radius:7px; min-width:0; font:inherit }
+.studio-inner input[type=file] { margin:10px 0 }
+.studio-inner summary { padding-top:12px; cursor:pointer; font-weight:600 }
+.desk-form .select-trigger { width:100% }
+.desk-list { max-height:420px; overflow:auto }
+@media(max-width:750px) { .studio-inner { padding:14px } }

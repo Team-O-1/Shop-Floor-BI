@@ -1,0 +1,79 @@
+.report-dialog-panel { display: grid; gap: 16px; font-size: 14px; min-width: 0 }
+.report-dialog-intro { color: #53647b; line-height: 1.55; overflow-wrap: anywhere }
+.report-file-picker {
+  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px;
+  align-items: center; padding: 18px; border: 1px dashed #adc1e3; border-radius: 14px;
+  background: #f5f8fe; color: #23395a; cursor: pointer;
+}
+.report-file-picker:hover, .report-file-picker:focus-within { border-color: #6a95dc; background: #eef4ff }
+.report-file-picker:has(:disabled) { opacity: .65; cursor: progress }
+.report-file-picker input {
+  position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; opacity: 0; cursor: inherit;
+}
+.report-file-icon {
+  display: grid; place-items: center; width: 42px; height: 42px; border-radius: 11px;
+  background: #e8effd; color: #2e5abc;
+}
+.excel-import .report-file-icon { background: #e3f2ec; color: #157658 }
+.report-file-copy { display: grid; gap: 4px; min-width: 0 }
+.report-file-copy strong, .saved-report-copy strong { font-weight: 630 }
+.report-file-copy small, .report-dialog-footer small { color: #586a83 }
+.file-picker-upload { color: #526b91 }
+.report-mapping, .report-template-fields {
+  display: grid; gap: 8px; padding: 16px; border: 1px solid var(--border); border-radius: 14px;
+}
+.report-mapping-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; justify-content: space-between }
+.report-chip { display: inline-flex; align-items: center; background: #edf2fb; color: #344f76; border-radius: 6px; padding: 3px 8px; font-size: 12px }
+.report-mapping .desk-form { grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); margin: 4px 0 }
+.report-mapping .select-trigger { min-height: 40px; font-size: 13px; padding: 7px 10px }
+.report-dialog-footer {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: 12px; padding-top: 14px; border-top: 1px solid var(--border);
+}
+.report-dialog-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
+.report-dialog-panel .primary { display: inline-flex; align-items: center; gap: 7px; padding: 9px 13px; min-height: 40px }
+.report-mapping .primary { justify-self: start }
+.report-subtle-button { padding: 8px 11px; border-radius: 9px; color: #385172 }
+.report-subtle-button:enabled:hover { background: #edf2fb; color: var(--blue) }
+.report-feedback { display: grid; gap: 4px; padding: 10px 12px; border-radius: 9px; background: #edf7f3; color: #17684f; overflow-wrap: anywhere }
+.report-feedback-error { background: #fdf0eb; color: #94412b }
+.report-feedback-error button { justify-self: start }
+.report-template-fields dl { display: grid; margin: 2px 0 0 }
+.report-template-fields dl > div {
+  display: grid; grid-template-columns: minmax(104px, .7fr) minmax(0, 1.3fr); gap: 10px;
+  align-items: center; padding: 8px 0; border-top: 1px solid #e8edf4;
+}
+.report-template-fields dd { margin: 0; color: #425675 }
+.report-template-fields code { color: #264d95; background: #edf3fd; padding: 3px 6px; border-radius: 5px }
+.saved-report-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 7px }
+.saved-report-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; border: 1px solid var(--border); border-radius: 11px; overflow: hidden }
+.saved-report-open {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 9px;
+  width: 100%; text-align: left; padding: 8px 10px; border-radius: 0;
+}
+.saved-report-open:enabled:hover, .saved-report-open:focus-visible { background: #f3f7fe }
+.saved-report-open:focus-visible { outline-offset: -3px }
+.saved-report-copy { display: grid; gap: 2px; overflow-wrap: anywhere; min-width: 0 }
+.saved-report-meta { display: flex; flex-wrap: wrap; gap: 1px 10px; color: #4a5f7c; font-size: 12px }
+.saved-report-copy time { color: #63748a }
+.saved-report-icon {
+  display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px;
+}
+.saved-report-file { background: #e8effd; color: #2e5abc }
+.saved-report-delete { align-self: center; margin-inline: 3px 8px; color: #825457 }
+.saved-report-delete:hover:enabled, .saved-report-delete[aria-expanded=true] { color: #9c282c; background: #faebeb }
+.saved-report-confirm {
+  grid-column: 1 / -1; display: grid; gap: 8px; padding: 12px 15px;
+  border-top: 1px solid #f1dad5; background: #fff5f2; color: #75352f; overflow-wrap: anywhere;
+}
+.saved-report-confirm .report-dialog-actions { margin-left: 0 }
+.saved-report-confirm-delete { padding: 8px 11px; border-radius: 9px; color: white; background: #a63736; font-weight: 600 }
+.saved-report-confirm-delete:hover:enabled { background: #8d2928 }
+.saved-report-changes { grid-column: 1 / -1; display: grid; gap: 7px; padding: 10px 15px; border-top: 1px solid var(--border); background: #f8faff; color: #4f6280 }
+.saved-report-changes > div { display: flex; flex-wrap: wrap; gap: 6px }
+.saved-report-empty { padding: 24px 18px; border: 1px solid var(--border); border-radius: 14px; background: #f8faff; display: grid; gap: 10px }
+@media (max-width: 480px) {
+  .report-file-picker { padding: 12px; gap: 10px }
+  .report-file-icon { width: 36px; height: 36px }
+  .report-dialog-actions { margin-left: 0 }
+}

@@ -1,0 +1,120 @@
+.workspace.starting {
+  --inset: 32px;
+  --columns: 24px;
+  display: block;
+  padding-block: 48px;
+  line-height: 24px;
+}
+.starting > h1 {
+  font-size: 40px;
+  font-weight: 660;
+  line-height: 48px;
+  letter-spacing: -.045em;
+  margin-bottom: 24px;
+}
+.starting .toolbar {
+  --field-inset: 16px;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto;
+  gap: 24px;
+  padding: var(--inset);
+}
+.starting .scope-form, .starters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--columns);
+  align-items: start;
+}
+.starting .field { gap: 8px }
+.starting .field > span:first-child, .starting .ask-form h2 {
+  color: #3a4b65;
+  font-size: 15px;
+  font-weight: 540;
+  letter-spacing: -.015em;
+  line-height: 24px;
+}
+.starting .field :is(input, .select-trigger) { min-height: 48px; padding-inline: calc(var(--field-inset) - 1px); font-size: 16px; line-height: 24px }
+.starting .field .select-detail { font-size: 15px }
+.starting .suggestions { width: min(360px, calc(100vw - 2 * (var(--edge) + var(--inset)))) }
+.starting .question-field {
+  padding: 16px var(--field-inset);
+  margin: 8px 0 0;
+  border: 0;
+  border-radius: 16px;
+  box-shadow: inset 0 0 0 1px #cedef7;
+}
+.starting .question-field:focus-within { box-shadow: inset 0 0 0 1px #7ca4fa, 0 0 0 3px #2962e510 }
+.starting .question-field textarea { min-height: 72px; font-size: 18px; line-height: 24px }
+.starting .question-actions { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 16px }
+.starting .input-tools { margin: 0; gap: 16px; font-size: 14px }
+.starting .input-tools button { margin: 0 0 0 -8px; padding: 8px }
+.starting .input-tools button.attach-excel { margin-block-start: 4px }
+.starting .toolbar .primary {
+  min-height: 48px;
+  width: auto;
+  padding: 12px 24px;
+  line-height: 24px;
+  font-size: 16px;
+}
+.start { margin-top: 40px }
+.start h2 { font-size: 24px; line-height: 32px; margin-bottom: 16px }
+.starters { align-items: stretch }
+.starters button {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 24px var(--inset);
+  text-align: left;
+  font-weight: 520;
+  font-size: 17px;
+  color: #233854;
+  border-radius: 16px;
+  background: white;
+}
+.starters button span { text-wrap: balance }
+.starters button svg { color: var(--blue) }
+.starters button:enabled:is(:hover, :focus-visible) { color: #174aca }
+@media (prefers-reduced-motion: no-preference) {
+  .starters button:enabled { transition: color 160ms ease }
+}
+
+@media (max-height: 830px), (max-width: 1160px) {
+  .workspace.starting { --inset: 24px; padding-block: 32px }
+  .starting > h1 { font-size: 36px; line-height: 40px }
+  .start { margin-top: 32px }
+}
+@media (max-width: 960px) {
+  .workspace.starting { --columns: 16px }
+  .starting .scope-form { grid-template-columns: 1fr .8fr 1.2fr }
+  .starters button { font-size: 16px; padding: 16px; gap: 8px }
+  .starting .field .select-detail + .select-chevron { margin-left: 0 }
+}
+@media (min-width: 721px) {
+  .starters button span { max-width: 24ch }
+}
+@media (min-width: 721px) and (max-width: 790px) {
+  .starters button { font-size: 15px }
+}
+@media (max-width: 720px) {
+  .workspace.starting { --inset: 16px; padding-block: 24px }
+  .starting > h1 { font-size: 30px; line-height: 40px; margin-bottom: 16px }
+  .starting .toolbar { --field-inset: 12px; gap: 16px }
+  .starting .scope-form { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .starting .field:last-child { grid-column: 1 / -1 }
+  .starting .question-field textarea { font-size: 16px }
+  .starting .question-actions { flex-wrap: wrap; gap: 8px; margin-top: 8px }
+  .starting .toolbar .primary { font-size: 15px; padding-inline: 16px }
+  .start { margin-top: 24px }
+  .start h2 { font-size: 21px }
+  .starters { grid-template-columns: minmax(0, 1fr); gap: 8px }
+  .starters button { padding: 16px; font-size: 15px }
+}
+@media (max-width: 520px) {
+  .starting .toolbar .primary { width: 100% }
+  .starting .input-tools { min-height: 40px; width: 100%; justify-content: space-between }
+}
+@media (min-width: 371px) and (max-width: 479px) {
+  .starting .scope-form { grid-template-columns: 1.08fr .92fr }
+}
+@media (max-width: 370px) {
+  .starting .scope-form { grid-template-columns: minmax(0, 1fr) }
+}

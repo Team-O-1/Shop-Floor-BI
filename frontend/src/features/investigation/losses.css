@@ -1,0 +1,29 @@
+.balance { padding: 18px 22px; min-width: 0; font-size: 13px; font-variant-numeric: tabular-nums }
+.balance-scope, .loss-follow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; color: var(--muted); font-size: 12px; margin: 4px 0 12px }
+.loss-equation { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; font-size: 14px; color: var(--blue); margin-top: 7px; text-align: left }
+.loss-bar { display: flex; height: 9px; border-radius: 6px; overflow: hidden; margin-top: 14px }
+.balance i.loss-quality { background: #d18422 }
+.balance i.stop { background: #356bd6 }
+.balance i.remainder { background: repeating-linear-gradient(130deg,#8895ae 0 3px,#bec9dc 3px 6px) }
+.loss-parts { display: flex; gap: 10px; margin: 10px 0 12px }
+.loss-parts button { flex: 1; text-align: left }
+.loss-parts button:hover strong { color: var(--blue) }
+.loss-parts span { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px }
+.loss-parts i { display: inline-block; flex: 0 0 9px; height: 9px; border-radius: 2px }
+.loss-parts strong { font-size: 17px; font-weight: 630 }
+.loss-action { display: flex; gap: 10px; color: #234476; background: #f0f5ff; padding: 11px 13px; border-radius: 8px; margin-bottom: 10px }
+.balance summary { padding: 7px 0; font-weight: 550 }
+.balance details p { margin: 5px 0 10px; line-height: 1.55; color: #50607b }
+.loss-scroll { overflow: auto; margin: 6px 0 10px }
+.loss-scroll table { width: 100%; text-align: right; white-space: nowrap; border-collapse: collapse; font-size: 12px }
+.loss-scroll th, .loss-scroll td { border-bottom: 1px solid var(--border); padding: 7px }
+.loss-scroll th { color: var(--muted); background: var(--subtle); font-weight: 550 }
+.loss-scroll :is(th,td):first-child { text-align: left }
+.loss-follow { margin: 10px 0 0; border-top: 1px solid var(--border); padding-top: 12px }
+@media (max-width: 560px) {
+  .balance { padding: 15px }
+  .loss-parts { flex-direction: column; gap: 5px }
+  .loss-parts button { display: flex; justify-content: space-between }
+  .loss-parts strong { font-size: 14px }
+}
+.loss-bounds { background: #fff6e5; color: #825314; padding: 9px 12px; margin-top: 9px; border-radius: 8px }

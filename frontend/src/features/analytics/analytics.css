@@ -1,0 +1,77 @@
+.analytics { margin-bottom: 16px; font-size: 13px; padding: 9px 12px }
+.analysis-actions, .exports, .analysis-actions button:not(.select-trigger), .plot-key, .plot-key span, .plot-header {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+}
+.analysis-actions button:not(.select-trigger) { padding: 8px 11px; border-radius: 8px; font-weight: 560; color: #354868 }
+.analysis-actions button:not(.select-trigger):hover:enabled, .analysis-actions [aria-expanded=true] { color: var(--blue); background: #edf3ff }
+.analysis-actions button:not(.select-trigger):disabled { opacity: .6 }
+.exports { margin-left: auto; color: var(--muted) }
+.analysis-actions .exports button {
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 560;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.exports .select-trigger { min-height: 36px; gap: 6px; color: #354868 }
+.exports .requested { color: var(--blue); border-color: #9db9fb }
+.analytics [role=alert] { padding: 8px; color: #a43828 }
+.analysis-plot { border-top: 1px solid var(--border); margin-top: 8px; padding: 16px 10px 6px }
+.plot-header, .plot-key { gap: 8px 18px; color: var(--muted) }
+.plot-header h2 { color: var(--ink) }
+.plot-header .select-trigger { min-width: min(250px, 100%); width: auto; max-width: 100% }
+.plot-header .text-button, .plot-key small { margin-left: auto; font-size: 12px }
+.plot-key { padding: 16px 0 8px }
+.plot-key i { width: 10px; height: 10px; border-radius: 3px; background: var(--tone) }
+.analytics [data-tone="0"] { --tone: #275ed5 }
+.analytics [data-tone="1"] { --tone: #007f74 }
+.analytics [data-tone="2"] { --tone: #b15d0a }
+.plot-bars { max-height: 390px; overflow-y: auto; font-variant-numeric: tabular-nums }
+.plot-bars button { display: grid; width: 100%; text-align: left; align-items: center; gap: 12px;
+  grid-template-columns: minmax(160px, 24%) 1fr; border-top: 1px solid #edf0f6; padding: 7px 6px; overflow-wrap: anywhere }
+.plot-bars button:focus-visible { outline-offset: -3px }
+.plot-bars button:hover { background: var(--subtle) }
+.plot-value { display: grid; grid-template-columns: 1fr minmax(96px, 14%); align-items: center }
+.plot-value strong { color: var(--tone); text-align: right; font-weight: 600 }
+.plot-track { height: 10px; position: relative; background: #f0f3f9; border-radius: 2px }
+.plot-track b { background: var(--tone); height: 100%; position: absolute; border-radius: 2px }
+.plot-track i { position: absolute; width: 1px; background: #a4b3cb; inset-block: -3px }
+@media (max-width: 800px) {
+  .analysis-actions > button { padding: 7px; font-size: 12px }
+  .exports { margin-left: 0 }
+  .analysis-plot { padding: 12px 0 0 }
+  .plot-bars button { grid-template-columns: 1fr; gap: 5px }
+  .plot-key small { margin-left: 0 }
+}
+
+.order-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px }
+.order-tabs button { text-align: left; border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px;
+  font-variant-numeric: tabular-nums; display: grid; gap: 3px; align-content: start }
+.order-tabs button:hover { background: var(--subtle) }
+.order-tabs button[aria-pressed=true] { border-color: var(--blue); background: #f1f6ff; color: #174dcc }
+.order-tabs span, .order-plan label, .order-plan form { display: flex; align-items: center; gap: 7px }
+.order-tabs span { font-weight: 580 }
+.order-tabs strong { font-size: 21px; letter-spacing: -.025em }
+.order-tabs small { color: #53627d; font-size: 12px }
+.order-plan p { margin: 14px 0; font-size: 14px; max-width: 90ch }
+.order-plan form { flex-wrap: wrap; gap: 10px 18px; border-block: 1px solid var(--border);
+  padding: 12px 0; margin-bottom: 16px }
+.order-plan input[type=number] { width: 106px; border: 1px solid #c9d4e5; border-radius: 7px; padding: 8px }
+.order-plan input[type=checkbox] { margin: 0; accent-color: var(--blue); width: 16px; height: 16px }
+.order-plan label:has(input:disabled) { color: var(--muted) }
+.order-plan .primary { margin-left: auto }
+@media (max-width: 720px) {
+  .order-tabs { grid-template-columns: 1fr; gap: 5px }
+  .order-tabs button { padding: 8px 11px; grid-template-columns: 1fr auto; align-items: center }
+  .order-tabs strong { font-size: 16px }
+  .order-tabs small { grid-column: 1 / -1 }
+  .order-plan form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .order-plan label:has(input[type=number]) { flex-direction: column; align-items: stretch }
+  .order-plan .primary { grid-column: 1 / -1 }
+  .order-plan input[type=number], .order-plan .primary { width: 100% }
+}
+
+.proof-strip { display:flex; flex-wrap:wrap; align-items:center; gap:8px 20px; padding:12px 9px 5px; font-size:12px; color:#116b63 }
