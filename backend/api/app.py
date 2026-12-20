@@ -8,12 +8,21 @@ from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from backend.llm.ports import LLMProvider
 from backend.llm.settings import LLMSettings
-from backend.runtime import Runtime
+from backend.runtime import ROOT, Runtime
 
-from .routes import router
+from .query.routes import router as query_router
+from .imports import router as imports_router
+from .workspace import router as workspace_router
+from .watch.service import ShiftWatch
+from .watch.routes import router as watch_router
+from .reports.routes import router as reports_router
+
+
+FRONTEND_DIST = ROOT / "frontend" / "dist"
 
 
 def frontend_origins(value: str) -> list[str]:
@@ -35,7 +44,8 @@ def frontend_origins(value: str) -> list[str]:
     return list(dict.fromkeys(origins))
 
 
-def create_app(*, settings: LLMSettings | None = None, provider: LLMProvider | None = None) -> FastAPI:
+def create_app(*, settings: LLMSettings | None = None, provider: LLMProvider | None = None,
+               state_dir: Path | None = None, watch_interval: float = 30) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         with ExitStack() as stack:
@@ -48,6 +58,9 @@ def create_app(*, settings: LLMSettings | None = None, provider: LLMProvider | N
                 stack.callback(provider.close)
             root = Path(stack.enter_context(TemporaryDirectory(prefix="shop-floor-bi-")))
             app.state.runtime = Runtime(root, stack, active, provider)
+            app.state.watch = ShiftWatch(app.state.runtime, state_dir or root / "watch", watch_interval)
+            stack.callback(app.state.watch.close)
+            app.state.watch.start()
             yield
 
     app = FastAPI(title="Shop Floor BI", version="1.0", lifespan=lifespan)
@@ -68,8 +81,18 @@ def create_app(*, settings: LLMSettings | None = None, provider: LLMProvider | N
             allow_headers=["Content-Type", "X-Session-Token"],
         )
 
-    app.include_router(router)
+    app.include_router(query_router)
+    app.include_router(imports_router)
+    app.include_router(workspace_router)
+    app.include_router(reports_router)
+    app.include_router(watch_router)
+    if (FRONTEND_DIST / "index.html").is_file():
+        app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")
     return app
 
 
-app = create_app()
+def local_app():
+    return create_app(state_dir=Path(os.environ.get("SHOPFLOOR_STATE_DIR", ROOT / ".shopfloor")))
+
+
+app = local_app()

@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints
 
 from backend.demo_data import DEMO_DATE, DemoCase
-from backend.llm.contracts import Fact, TraceEvent
+from backend.llm.contracts import Fact, ToolResult, TraceEvent
 from backend.rag.models import RagChunk
 from backend.runtime import Engine
 
@@ -18,6 +18,7 @@ class InputModel(BaseModel):
 
 
 class SessionInput(InputModel):
+    workspace: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")] | None = None
     dataset: DemoCase = "overlap"
 
 
@@ -75,7 +76,36 @@ class CalculationInput(InputModel):
     arguments: dict[str, JsonValue]
 
 
+class ChartPoint(BaseModel):
+    label: str
+    values: list[int | float | None]
+    row: int
+
+
+class ChartView(BaseModel):
+    title: str
+    unit: str
+    series: list[str]
+    keys: list[str]
+    result_id: str
+    points: list[ChartPoint]
+
+
+class Publication(BaseModel):
+    id: str
+    title: str
+    charts: list[ChartView]
+    formats: list[Literal["xlsx", "docx", "pdf", "pptx"]]
+    expanded: bool
+    checks: list[str] = Field(default_factory=list)
+
+
+class CalculationResponse(ToolResult):
+    publication: Publication | None = None
+
+
 class QueryResponse(BaseModel):
+    publication: Publication | None = None
     status: Literal["ok", "clarification", "partial", "no_data", "error"]
     text: str
     facts: tuple[Fact, ...]
@@ -84,5 +114,6 @@ class QueryResponse(BaseModel):
     table_ids: tuple[str, ...]
     notes: tuple[str, ...]
     engine: Engine
+    answer_source: Literal["model", "tool"] | None = None
     dataset: DemoCase
-    data_origin: Literal["synthetic_demo"] = "synthetic_demo"
+    data_origin: Literal["synthetic_demo", "uploaded", "personal"] = "synthetic_demo"

@@ -32,6 +32,7 @@ class OllamaSettings(BaseModel):
 class LLMSettings(BaseModel):
     provider: Literal["gigachat", "ollama"]
     tool_mode: Literal["native", "structured"]
+    agent_first: bool = False
     request_timeout: float = Field(default=45, gt=0, le=300)
     gigachat: GigaChatSettings | None = None
     ollama: OllamaSettings | None = None
@@ -57,6 +58,7 @@ class LLMSettings(BaseModel):
         settings = {
             "provider": provider,
             "tool_mode": env.get("LLM_TOOL_MODE", default_mode),
+            "agent_first": env.get("LLM_AGENT_FIRST", "false"),
             "request_timeout": env.get("LLM_REQUEST_TIMEOUT", timeout),
             "limits": {
                 "max_steps": env.get("LLM_MAX_STEPS", "10"),
@@ -69,7 +71,7 @@ class LLMSettings(BaseModel):
         if provider == "gigachat":
             settings["gigachat"] = {
                 "credentials": env.get("GIGACHAT_CREDENTIALS", ""),
-                "model": env.get("LLM_MODEL", ""),
+                "model": env.get("GIGACHAT_MODEL") or env.get("LLM_MODEL", ""),
                 "scope": env.get("GIGACHAT_SCOPE", "GIGACHAT_API_PERS"),
                 "base_url": env.get("GIGACHAT_BASE_URL", "https://api.giga.chat/v1"),
                 "oauth_url": env.get("GIGACHAT_OAUTH_URL", "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"),

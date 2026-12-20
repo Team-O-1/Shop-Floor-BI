@@ -11,6 +11,10 @@ class IntentParser:
         self._logger = logger
         self._prompt = load_prompt("intent")
 
+    def audit_plan(self, question, period, metrics):
+        from .audit_planner import choose_checks
+        return choose_checks(self._client, question, period, metrics)
+
     def parse(self, question: str, dialogue_context: str = "") -> Intent:
         self._logger.debug("[LLM]: Разбор намерения пользователя")
         request = ProviderRequest(

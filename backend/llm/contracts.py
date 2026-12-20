@@ -138,8 +138,10 @@ class TraceEvent(Contract):
 class AgentResult(Contract):
     status: Literal["ok", "clarification", "partial", "error"]
     text: str
+    answer_source: Literal["model", "tool"] | None = None
     intent: Intent | None = None
     facts: tuple[Fact, ...] = ()
+    notes: tuple[str, ...] = ()
     source_ids: tuple[str, ...] = ()
     trace: tuple[TraceEvent, ...] = ()
     checkpoint: Checkpoint | None = None

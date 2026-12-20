@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import datetime, timedelta
 from typing import Any
 
 from pydantic import JsonValue
 
-from backend.calculations import percent
+from backend.analytics.calculations import percent
 from backend.demo_data import ASSUMPTIONS, DEMO_DATE, DEMO_TIMEZONE
 from backend.llm.contracts import Fact, ToolCall, ToolContext, ToolResult
 from backend.llm.ports import RegistryToolGateway
@@ -48,7 +49,8 @@ class ShiftHoursTool(BaseTool):
         result = self._database.execute_query(
             """
             SELECT h.starts_at, h.ends_at, h.planned_qty, p.actual_qty, p.defect_qty, p.id AS production_id,
-                   m.machine_code, s.shift_name
+                   p.defect_reason, m.machine_code, m.max_capacity_per_hour, s.shift_name,
+                   h.product_code, h.operating_mode, s.start_time, s.end_time, s.shift_type
             FROM demo_hourly_plan h
             JOIN machines m ON m.machine_id = h.machine_id
             JOIN shifts s ON s.shift_id = h.shift_id
@@ -58,16 +60,35 @@ class ShiftHoursTool(BaseTool):
             ORDER BY h.starts_at
             """,
             {"machine": machine, "day": day, "shift_type": shift_type},
-            allowed_tables=("demo_hourly_plan", "machines", "shifts", "production_metrics"),
+            allowed_tables=("demo_hourly_plan", "machines", "shifts", "production_metrics"), limit=24,
         )
         if not result.rows:
             return self.build_result(arguments, context, status="no_data", notes=("План этой смены не найден.",))
-        period = str(result.rows[0]["shift_name"])
+        first = result.rows[0]
+        cursor = datetime.fromisoformat(first["start_time"])
+        for row in result.rows:
+            if (datetime.fromisoformat(row["starts_at"]) != cursor
+                    or datetime.fromisoformat(row["ends_at"]) != cursor + timedelta(hours=1)):
+                return self.build_result(arguments, context, status="no_data",
+                                         notes=("Нужен непрерывный почасовой план без дублей.",))
+            cursor += timedelta(hours=1)
+        if result.truncated or cursor != datetime.fromisoformat(first["end_time"]):
+            return self.build_result(arguments, context, status="no_data",
+                                     notes=("План не покрывает границы смены или превышает 24 часа.",))
+        period = str(first["shift_name"])
         received = sum(row["actual_qty"] is not None for row in result.rows)
         status = "ok" if received == len(result.rows) else "incomplete"
         result_id = self.make_result_id(arguments, context, status=status)
+        rows = []
+        for row in result.rows:
+            good, defects, plan = row["actual_qty"], row["defect_qty"], row["planned_qty"]
+            rows.append({
+                **row,
+                "plan_deviation_pct": percent(good - plan, plan) if good is not None else None,
+                "defect_rate_pct": percent(defects, good + defects) if None not in (good, defects) else None,
+            })
         self._store.save_result(StoredResultTable(
-            result_id=result_id, columns=result.columns, rows=result.rows, period=period, source_tool=self.name,
+            result_id=result_id, columns=tuple(rows[0]), rows=tuple(rows), period=period, source_tool=self.name,
             metadata={
                 "timezone": DEMO_TIMEZONE,
                 "starts_at": result.rows[0]["starts_at"], "ends_at": result.rows[-1]["ends_at"],
@@ -140,8 +161,12 @@ class WindowQualityTool(BaseTool):
             return self.build_result(arguments, context, status="no_data")
         start, stop = str(arguments["loss_window"]).split("–")
         within, outside = [], []
+        active = False
         for hour in table.rows:
-            (within if start <= str(hour["starts_at"])[11:16] < stop else outside).append(hour)
+            active |= str(hour["starts_at"])[11:16] == start
+            (within if active else outside).append(hour)
+            if str(hour["ends_at"])[11:16] == stop:
+                active = False
         if not within or any(row["actual_qty"] is None for row in table.rows):
             return self.build_result(arguments, context, status="no_data", period=table.period)
         defects = sum(row["defect_qty"] for row in within)
@@ -192,7 +217,7 @@ class InvestigateShiftTool(BaseTool):
             return self.build_result(arguments, context, status=hours.status, notes=hours.notes)
 
         downtime = observe("get_downtime_events", {
-            "machine_code": shift.get("machine_code", "S-102"), "shift_name": hours.period,
+            "machine_code": shift.get("machine_code", "S-102"), "shift_name": hours.period, "limit": 200,
         })
         references = [hours.result_id]
         if self._store.get_result(downtime.result_id, context=context):
@@ -207,10 +232,14 @@ class InvestigateShiftTool(BaseTool):
             if quality.status == "ok":
                 diagnosis = observe("diagnose_anomalies", {"result_ids": [*references, quality.result_id]})
 
-        facts = list(diagnosis.facts)
-        notes = [*downtime.notes, *diagnosis.notes]
+        balance = observe("reconcile_losses", {"result_ids": references})
+        facts = [*balance.facts, *diagnosis.facts]
+        notes = [*downtime.notes, *diagnosis.notes, *balance.notes]
         status = diagnosis.status
-        if status == "ok" and downtime.status in {"failed", "incomplete", "forbidden"}:
+        if status not in {"ok", "incomplete"} and balance.facts:
+            status = "incomplete"
+            notes.append("Не удалось проверить окно максимальной потери. Сохранён почасовой баланс.")
+        if status == "ok" and (downtime.status not in {"ok", "no_data"} or balance.status != "ok"):
             status = "incomplete"
         if "recovery_minutes" in arguments:
             scenario_args = {key: arguments[key] for key in ASSUMPTION_PROPERTIES if key in arguments}

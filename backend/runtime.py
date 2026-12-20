@@ -12,13 +12,16 @@ from uuid import uuid4
 
 from pydantic import JsonValue
 
-from backend.calculations import ShopFloorCalculations
-from backend.demo_data import DEMO_CASES, DemoCase, seed_demo
-from backend.investigation import (
+from backend.analytics.calculations import ShopFloorCalculations
+from backend.analytics.investigation import (
     DemoDowntimeTool, InvestigateAndSimulateTool, InvestigateShiftTool, ShiftHoursTool, WindowQualityTool,
 )
+from backend.analytics.shifts.losses import ReconcileLossesTool
+from backend.analytics.studies import ProductionStudy, RUNS, SIGNALS
+from backend.analytics.shifts.shopfloor_kpis import ShopfloorKPIs
+from backend.demo_data import DEMO_CASES, DemoCase, seed_demo
 from backend.llm.contracts import Checkpoint, Intent, ToolCall, ToolContext
-from backend.llm.factory import LLMModule, build_llm_module
+from backend.llm.factory import LLMModule, build_llm_module, build_provider
 from backend.llm.ports import LLMProvider, RegistryToolGateway
 from backend.llm.settings import LLMSettings
 from backend.rag.chunker import load_knowledge_base
@@ -43,13 +46,23 @@ class Session:
     token: str
     dataset: DemoCase
     lock: Lock = field(default_factory=Lock)
+    scope_ids: tuple[str, ...] = ()
     checkpoint: Checkpoint | None = None
     previous: dict[str, JsonValue] = field(default_factory=dict)
+    production_report: ToolCall | None = None
     dialogue: str = ""
+    last_report: str = ""
+    last_question: str = ""
+    pending_question: str = ""
+    workspace: str = ""
+    progress: list[str] = field(default_factory=list)
+    uploads: dict = field(default_factory=dict)
+    study: dict = field(default_factory=dict)
     last_access: float = field(default_factory=monotonic)
 
     def context(self) -> ToolContext:
-        return ToolContext(run_id=uuid4().hex, principal_id="local_demo", session_id=self.token)
+        return ToolContext(run_id=uuid4().hex, principal_id="local_demo", session_id=self.token,
+                           scope_ids=self.scope_ids)
 
 
 @dataclass
@@ -70,22 +83,44 @@ class Runtime:
         self, root: Path, stack: ExitStack, settings: LLMSettings | None, provider: LLMProvider | None,
     ) -> None:
         self.engine: Engine = settings.provider if settings else "demo"
+        self.agent_first = bool(settings and settings.agent_first)
         self.sessions: dict[str, Session] = {}
         self.lock = Lock()
         docs = load_knowledge_base(ROOT / "data" / "knowledge_base")
         self.datasets = {}
+        if settings and provider is None:
+            provider = build_provider(settings, LOGGER)
+            stack.callback(provider.close)
         for case in DEMO_CASES:
             path = root / f"{case}.sqlite"
             current = seed_demo(path, case)
             kb = KnowledgeBaseService.from_documents((*docs, current))
-            self.datasets[case] = self._build_dataset(path, case, kb, current.doc_id, stack, settings, provider)
+            self.datasets[case] = self._build_dataset(path, case, kb, current.doc_id, settings, provider)
 
     @staticmethod
-    def _build_dataset(path, case, kb, current_doc_id, stack, settings, provider) -> Dataset:
+    def _build_dataset(path, case, kb, current_doc_id, settings, provider) -> Dataset:
         semantic = SemanticLayer(tables={
             **DEFAULT_TABLES,
-            "demo_hourly_plan": ["machine_id", "shift_id", "starts_at", "ends_at", "planned_qty"],
+            "demo_runs": RUNS, "demo_signals": SIGNALS, "demo_run_calendar": ["shift_date", "end_time"],
+            "demo_commitments": [
+                "order_code", "machine_id", "shift_id", "product_code", "due_at", "ordered_qty",
+                "penalty_rate", "status",
+            ],
+            "demo_support": [
+                "shift_id", "machine_id", "resource", "product_code", "available_at", "available_until",
+                "lead_min", "supply_limit", "rate_per_hour", "activation_cost", "clearance", "base_machine_id",
+            ],
+            "demo_action_history": [
+                "case_id", "machine_id", "product_code", "operating_mode", "shift_type", "symptom",
+                "action_description", "applied_at", "shift_date", "position", "hours", "good_qty",
+            ],
+            "demo_hourly_plan": [
+                "machine_id", "shift_id", "starts_at", "ends_at", "planned_qty", "product_code", "operating_mode",
+            ],
+            "demo_condition": ["machine_id", "assessed_at", "vibration", "alarm_count", "observed_until",
+                               "failed_next_shift"],
             "demo_event_sources": ["event_id", "doc_id"],
+            "demo_machine_states": ["machine_id", "shift_id", "started_at", "ended_at", "state"],
         })
         db = SqliteDatabase(path, semantic)
         store = SqliteResultStore(path.with_suffix(".results.sqlite"), case)
@@ -96,26 +131,34 @@ class Runtime:
         knowledge = SearchDocsTool(kb, db=db, max_result_chars=size)
         investigate = InvestigateShiftTool(gateway, store, max_result_chars=size)
         simulate = InvestigateAndSimulateTool(gateway, store, max_result_chars=size)
+        events = DemoDowntimeTool(db, result_store=store, max_result_chars=size)
+        compare = ComparePeriodsTool(store, analytics, max_result_chars=size)
+        calculate = CalculateTableTool(store, analytics, max_result_chars=size)
+        study = ProductionStudy(db, store, gateway, max_result_chars=size)
+        kpis = ShopfloorKPIs(db, store, gateway, max_result_chars=size)
         gateway.registry.register_many((
+            study, kpis,
             production, knowledge, investigate, simulate,
-            DemoDowntimeTool(db, result_store=store, max_result_chars=size),
+            events,
             ShiftHoursTool(db, store, max_result_chars=size),
+            ReconcileLossesTool(db, store, max_result_chars=size),
             WindowQualityTool(store, max_result_chars=size),
-            CalculateTableTool(store, analytics, max_result_chars=size),
-            ComparePeriodsTool(store, analytics, max_result_chars=size),
+            calculate, compare,
             DiagnoseAnomaliesTool(store, analytics, max_result_chars=size),
             RunWhatIfScenarioTool(store, analytics, max_result_chars=size),
         ))
         dataset = Dataset(db, store, gateway, kb, current_doc_id)
         if settings:
-            model_registry = ToolRegistry((investigate, simulate, production, knowledge), max_result_chars=size)
+            model_registry = ToolRegistry(
+                (investigate, simulate, production, knowledge, events, calculate, compare, study, kpis),
+                max_result_chars=size,
+            )
             model_gateway = RegistryToolGateway(model_registry, max_result_chars=size)
             llm = build_llm_module(
                 settings, model_gateway, logger=LOGGER, provider=provider,
-                terminal_tools=frozenset({investigate.name, simulate.name}),
+                terminal_tools=(frozenset() if settings.agent_first
+                                else frozenset({investigate.name, simulate.name, study.name})),
             )
-            if provider is None:
-                stack.enter_context(llm)
             sql_tool = build_sql_tool(semantic, db, llm.sql_generator, store, max_result_chars=size)
             model_gateway.register(sql_tool)
             gateway.register(sql_tool)

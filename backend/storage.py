@@ -89,7 +89,9 @@ class SqliteResultStore:
     def save_result(self, table: StoredResultTable, *, context: ToolContext | None = None) -> None:
         if context is None:
             raise ValueError("A result owner is required")
-        metadata = {**table.metadata, "data_origin": "synthetic_demo", "dataset": self._dataset}
+        origin = "uploaded" if table.source_tool in {"import_file", "import_summary"} else (
+            "personal" if table.source_tool == "journal" else "synthetic_demo")
+        metadata = {**table.metadata, "data_origin": origin, "dataset": self._dataset}
         payload = table.model_copy(update={"metadata": metadata}).model_dump_json()
         with closing(sqlite3.connect(self._path)) as conn, conn:
             conn.execute(

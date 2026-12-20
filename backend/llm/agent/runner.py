@@ -1,3 +1,4 @@
+from collections.abc import Callable
 import json
 from logging import Logger
 from time import monotonic
@@ -29,7 +30,7 @@ from ..contracts import (
     ToolSpec,
     TraceEvent,
 )
-from ..errors import ContractError, LLMError
+from ..errors import ContractError, LLMError, describe_failure
 from ..tasks.intent_parser import IntentParser
 from ..ports import ActionSelector, ToolGateway
 from ..settings import AgentLimits
@@ -67,35 +68,44 @@ class ToolCallingAgent:
         self, request: AgentInput, *,
         intent_hint: Intent | None = None,
         allowed_tools: frozenset[str] | None = None,
+        complete_with: tuple[ToolCall, ...] = (),
+        check_priority: Callable[[], None] | None = None,
     ) -> AgentResult:
         state = None
         deadline = monotonic() + self._limits.max_seconds
+
+        def check_progress() -> None:
+            if check_priority is not None:
+                check_priority()
+            if monotonic() >= deadline:
+                raise TimeoutError("Analysis deadline exceeded")
+
         self._logger.info(f"[LLM]: Запуск анализа {request.context.run_id}")
         try:
+            check_progress()
             state = self._initialize(request, intent_hint)
-            self._check_deadline(deadline)
+            check_progress()
             if state.intent.mode == "clarify":
-                question = state.intent.question.strip()
-                if not question:
-                    question = "Какой показатель и период вас интересуют?"
-                return self._clarify(state, question)
-            return self._run_steps(state, deadline, allowed_tools)
+                if complete_with:
+                    state.intent = Intent(mode="report")
+                else:
+                    question = state.intent.question.strip() or "Какой показатель и период вас интересуют?"
+                    return self._clarify(state, question)
+            return self._run_steps(state, check_progress, allowed_tools, complete_with)
         except (LLMError, TimeoutError) as error:
             self._logger.warning(f"[LLM]: Анализ прерван ({type(error).__name__})")
+            failure = describe_failure(error)
             if state is not None and state.facts():
-                return self._partial(state, "Анализ завершён частично. Ниже доступные факты.")
+                return self._partial(state, "Анализ завершён частично. Ниже доступные факты.").model_copy(
+                    update={"notes": (failure,)},
+                )
             return AgentResult(
                 status="error",
-                text="Анализ прерван. Повторите запрос или проверьте "
-                     "доступность выбранной модели.",
+                text=failure,
+                notes=(failure,),
                 intent=state.intent if state else None,
                 trace=tuple(state.trace) if state else (),
             )
-
-    @staticmethod
-    def _check_deadline(deadline: float) -> None:
-        if monotonic() >= deadline:
-            raise TimeoutError("Analysis deadline exceeded")
 
     def _initialize(self, request: AgentInput, intent_hint: Intent | None = None) -> AgentRunState:
         checkpoint = request.checkpoint
@@ -145,7 +155,8 @@ class ToolCallingAgent:
         )
 
     def _run_steps(
-        self, state: AgentRunState, deadline: float, allowed_tools: frozenset[str] | None,
+        self, state: AgentRunState, check_progress: Callable[[], None], allowed_tools: frozenset[str] | None,
+        complete_with: tuple[ToolCall, ...],
     ) -> AgentResult:
         try:
             tools = tuple(
@@ -159,17 +170,22 @@ class ToolCallingAgent:
         previous = {
             call_signature(observation.call)
             for observation in state.observations
-            if observation.result.status in {"ok", "no_data", "forbidden"}
+            if observation.result.status in {"ok", "incomplete", "no_data", "forbidden"}
         }
         feedback = ""
+        stalled_steps = 0
+        completion = {call.name: call.arguments for call in complete_with}
         for _ in range(self._limits.max_steps):
-            self._check_deadline(deadline)
+            check_progress()
+            if stalled_steps >= 3:
+                break
+            stalled_steps += 1
             try:
                 selection = self._selector.next_action(state, tools, feedback)
             except ContractError:
                 feedback = "Верни ровно одно действие в ожидаемом формате."
                 continue
-            self._check_deadline(deadline)
+            check_progress()
             action = selection.action
             self._logger.debug(f"[LLM]: Выбрано действие {action.kind}")
             if isinstance(action, AskUser):
@@ -178,15 +194,33 @@ class ToolCallingAgent:
                     continue
                 return self._clarify(state, action.question)
             if isinstance(action, CallTool):
+                expected = completion.get(action.tool)
+                if expected is not None:
+                    conflicts = any(key in action.arguments and action.arguments[key] != value
+                                    for key, value in expected.items())
+                    unexpected = allowed_tools == frozenset({action.tool}) and set(action.arguments) - set(expected)
+                    if conflicts or unexpected:
+                        feedback = f"Используй подтверждённые параметры для {action.tool}: {expected}."
+                        continue
+                    action = action.model_copy(update={"arguments": {**action.arguments, **expected}})
+                    selection = selection.model_copy(update={"action": action})
                 feedback = self._execute_action(state, selection, tools, previous)
-                self._check_deadline(deadline)
-                if not feedback and action.tool in self._terminal_tools:
+                check_progress()
+                if not feedback:
                     result = state.observations[-1].result
-                    if result.facts and (state.intent.mode != "what_if" or result.kind == "scenario"):
+                    if result.status in {"ok", "incomplete", "no_data"}:
+                        stalled_steps = 0
+                    if expected is not None and result.status in {"ok", "incomplete"} and result.facts:
+                        return self._finish(state, result.facts)
+                    if (action.tool in self._terminal_tools and result.facts
+                            and (state.intent.mode != "what_if" or result.kind == "scenario")):
                         status = "ok" if result.status == "ok" else "partial"
                         return result_from_facts(status, render_plain(result.facts), state, result.facts)
                 continue
             assert isinstance(action, FinishAnalysis)
+            if completion:
+                feedback = "Для полного ответа выполни один из подтверждённых расчётов: " + ", ".join(completion)
+                continue
             facts = state.facts()
             if action.fact_ids:
                 selected = set(action.fact_ids)
@@ -205,10 +239,14 @@ class ToolCallingAgent:
                     continue
                 facts += tuple(fact for fact in state.facts() if fact.fact_id in required - selected)
             result = self._finish(state, facts)
-            self._check_deadline(deadline)
+            check_progress()
             self._logger.info(f"[LLM]: Анализ завершён со статусом {result.status}, фактов: {len(result.facts)}")
             return result
-        return self._partial(state, "Достигнут лимит шагов анализа.")
+        if not state.facts():
+            return result_from_facts(
+                "error", "Не удалось получить данные для ответа. Уточните показатель, период или станок.", state, (),
+            )
+        return self._partial(state, "Удалось подтвердить следующие данные. Полный ответ пока недоступен.")
 
     @staticmethod
     def _validate_tool_specs(tools: tuple[ToolSpec, ...]) -> None:
@@ -240,22 +278,24 @@ class ToolCallingAgent:
             return "Выбери инструмент из доступного списка."
         try:
             validator = Draft202012Validator(tool.parameters, registry=Registry())
-            valid = validator.is_valid(action.arguments)
+            errors = sorted(validator.iter_errors(action.arguments), key=lambda error: error.json_path)
         except Unresolvable:
             raise ContractError("Cannot resolve tool schema") from None
-        if not valid:
-            return "Аргументы не соответствуют схеме инструмента."
+        if errors:
+            details = "; ".join(f"{error.json_path}: {error.message[:220]}" for error in errors[:3])
+            return f"Исправь аргументы инструмента {action.tool} по его схеме. {details}"
         call = ToolCall(name=action.tool, arguments=action.arguments)
         signature = call_signature(call)
         if signature in previous:
-            return "Этот вызов уже выполнен. Используй его результат."
+            return ("Этот вызов уже выполнен. Используй результат, чтобы завершить анализ, "
+                    "или запроси недостающие данные.")
         if state.remaining_tool_calls == 0:
             return "Бюджет инструментов исчерпан. Заверши анализ или уточни."
         state.remaining_tool_calls -= 1
         self._logger.info(f"[LLM]: Вызов инструмента {call.name}")
         result = self._call_tool(state, call)
         self._logger.info(f"[LLM]: Инструмент {call.name} завершён со статусом {result.status}")
-        if result.status in {"ok", "no_data", "forbidden"}:
+        if result.status in {"ok", "incomplete", "no_data", "forbidden"}:
             previous.add(signature)
         state.observations.append(Observation(call=call, result=result))
         state.trace.append(TraceEvent(
@@ -297,11 +337,15 @@ class ToolCallingAgent:
             )
 
     def _finish(self, state: AgentRunState, facts: tuple[Fact, ...]) -> AgentResult:
+        source = "model"
+        notes = ()
         try:
             text, facts = self._composer.compose(state, facts)
-        except LLMError:
+        except LLMError as error:
             self._logger.warning("[LLM]: Формирую ответ из собранных фактов")
             text = render_plain(facts)
+            source = "tool"
+            notes = (describe_failure(error),)
         complete_ids = {
             fact.fact_id
             for observation in state.observations
@@ -310,11 +354,19 @@ class ToolCallingAgent:
         }
         if any(fact.fact_id not in complete_ids for fact in facts):
             text = f"Часть исходных данных неполная.\n\n{text}"
-            return result_from_facts("partial", text, state, facts)
-        return result_from_facts("ok", text, state, facts)
+            status = "partial"
+        else:
+            status = "ok"
+        return result_from_facts(status, text, state, facts).model_copy(
+            update={"answer_source": source, "notes": notes},
+        )
 
     def _partial(self, state: AgentRunState, reason: str) -> AgentResult:
         self._logger.info("[LLM]: Возвращаю частичный результат")
         facts = state.facts()
-        text = f"{reason}\n\n{render_plain(facts)}" if facts else reason
+        preview = {}
+        for fact in facts:
+            label = fact.label.removesuffix(" (итого)")
+            preview.setdefault((label, fact.value, fact.unit), fact)
+        text = f"{reason}\n\n{render_plain(tuple(preview.values())[:6])}" if facts else reason
         return result_from_facts("partial", text, state, facts)

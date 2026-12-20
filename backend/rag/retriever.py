@@ -233,7 +233,7 @@ def _metadata_text(chunk: RagChunk) -> str:
     return " ".join(value for value in fields if value)
 
 
-def _matches_scope(chunk: RagChunk, normalized_scopes: frozenset[str]) -> bool:
+def matches_scope(chunk: RagChunk, normalized_scopes: frozenset[str]) -> bool:
     if not normalized_scopes:
         return True
     meta = chunk.metadata
@@ -444,7 +444,7 @@ class HybridRetriever:
         candidate_indices = [
             idx
             for idx, chunk in enumerate(self._chunks)
-            if _matches_scope(chunk, normalized_scopes) and _matches_filters(chunk, filters)
+            if matches_scope(chunk, normalized_scopes) and _matches_filters(chunk, filters)
         ]
         if not candidate_indices:
             return ()
