@@ -31,11 +31,12 @@ class SqlScenarioProvider:
             columns = payload["expected_columns"]
             self.generated.append(columns)
             sql = (
-                "SELECT SUM(actual_qty) AS actual_qty FROM production_metrics WHERE shift_id = :shift"
+                "SELECT SUM(actual_qty) AS actual_qty FROM production_metrics "
+                "WHERE shift_id = :shift AND machine_id = :machine"
                 if columns == ["actual_qty"] else
-                "SELECT duration_min FROM downtime_events WHERE shift_id = :shift"
+                "SELECT duration_min FROM downtime_events WHERE shift_id = :shift AND machine_id = :machine"
             )
-            output = {"sql": sql, "parameters": ["shift"], "columns": columns}
+            output = {"sql": sql, "parameters": ["shift", "machine"], "columns": columns}
         else:
             output = {"sections": [{"kind": "summary", "fact_ids": [fact["fact_id"] for fact in payload["facts"]]}]}
         return ProviderReply(text=json.dumps(output))
@@ -56,7 +57,7 @@ class SqlScenarioProvider:
         return {
             "kind": "call_tool", "tool": "query_production_metrics", "arguments": {
                 "question": f"Значение {column} для смены {shift}", "expected_columns": [column],
-                "allowed_parameters": ["shift"], "params": {"shift": shift},
+                "allowed_parameters": ["shift", "machine"], "params": {"shift": shift, "machine": 1},
             },
         }
 
@@ -79,7 +80,7 @@ def test_sql_agent_follows_sql_observations_and_exposes_bound_tables(question, e
         result = client.post("/api/calculations", headers=headers, json={
             "name": "query_production_metrics", "arguments": {
                 "question": "Сколько минут простоя в смене 12?", "expected_columns": ["duration_min"],
-                "allowed_parameters": ["shift"], "params": {"shift": 12},
+                "allowed_parameters": ["shift", "machine"], "params": {"shift": 12, "machine": 1},
             },
         }).json()
         assert result["status"] == "ok"
@@ -132,7 +133,7 @@ def test_sqlite_port_enforces_read_only_and_table_boundaries(tmp_path):
     path = tmp_path / "demo.sqlite"
     seed_demo(path, "overlap")
     executor = SqliteDatabase(path, SemanticLayer()).executor(("production_metrics",))
-    assert executor.execute("SELECT COUNT(*) AS n FROM production_metrics")["rows"] == [{"n": 96}]
+    assert executor.execute("SELECT COUNT(*) AS n FROM production_metrics")["rows"] == [{"n": 1584}]
     assert not executor.execute("SELECT COUNT(*) FROM machines")["ok"]
     assert not executor.execute("UPDATE production_metrics SET actual_qty = 1")["ok"]
     assert executor.execute(

@@ -147,7 +147,7 @@ class GetProductionMetricsTool(_BaseDatabaseTool):
 
     name = "get_production_metrics"
     description = (
-        "Выборка и расчёт показателей выпуска, плана, брака и отклонений по таблице "
+        "Выборка показателей выпуска, плана, брака, отклонений и простоев по сменам по таблице "
         "production_metrics с фильтрацией по сменам (включая ночные и последние N смен), "
         "участкам, линиям и станкам, группировкой (group_by) и ранжированием сегментов."
     )
@@ -191,6 +191,7 @@ class GetProductionMetricsTool(_BaseDatabaseTool):
                 },
                 "sort_order": {"type": "string", "enum": ["asc", "desc"]},
                 "include_kpis": {"type": "boolean"},
+                "include_downtime": {"type": "boolean"},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 200},
             },
             "required": [],
@@ -262,7 +263,7 @@ class GetProductionMetricsTool(_BaseDatabaseTool):
             group_by=group_by,
             sort_by=_opt_str(arguments.get("sort_by")),
             sort_order=_opt_str(arguments.get("sort_order")),
-            limit=limit,
+            limit=limit + 1,
         )
 
         raw_res = self._db.execute_query(sql, params or None, allowed_tables=allowed_tables, limit=limit)
@@ -321,30 +322,47 @@ class GetProductionMetricsTool(_BaseDatabaseTool):
                 notes=notes,
             )
 
-        result_id = self.make_result_id(arguments, context, status=coverage.status)
+        rows = filtered_res.rows
+        note = ""
+        separate_slice = arguments.get("order_status") or arguments.get("defect_reason") or filtered_res.is_mocked
+        if arguments.get("include_downtime", True) and not separate_slice:
+            from backend.analytics.shifts.equipment_time import add_shift_downtime
+
+            rows, note, _ = add_shift_downtime(
+                self._db, snapshot.tables, resolved, scope_req, rows, group_by,
+                start=_opt_str(arguments.get("start_at")), end=_opt_str(arguments.get("end_at")),
+            )
+        if note:
+            notes += (note,)
+        status = "incomplete" if note else coverage.status
+        result_id = self.make_result_id(arguments, context, status=status)
         columns = filtered_res.columns or (
-            tuple(filtered_res.rows[0].keys()) if filtered_res.rows else ()
+            tuple(rows[0].keys()) if rows else ()
         )
+        if rows and "downtime_min" in rows[0] and "downtime_min" not in columns:
+            columns = (*columns, "downtime_min")
+        if rows and "hours_expected" in rows[0] and "hours_expected" not in columns:
+            columns = (*columns, "hours_expected")
         persist_stored_table(
             self._result_store,
             StoredResultTable(
                 result_id=result_id,
                 columns=columns,
-                rows=filtered_res.rows,
+                rows=rows,
                 period=period,
                 source_tool=self.name,
                 metadata={
                     "group_by": group_by, "row_count": len(filtered_res.rows),
-                    "truncated": filtered_res.truncated or len(filtered_res.rows) >= limit,
+                    "truncated": filtered_res.truncated,
                 },
             ),
             context=context,
         )
 
-        facts = _build_production_facts(result_id, filtered_res.rows, include_kpis=include_kpis)
+        facts = _build_production_facts(result_id, rows, include_kpis=include_kpis)
         return ToolResult(
             result_id=result_id,
-            status=coverage.status,
+            status=status,
             kind=self.kind,
             facts=facts,
             period=period,
@@ -389,6 +407,8 @@ def _build_production_sql(
         for expr in spec["select"]:
             selected_aliases.add(expr.split(" AS ")[-1].strip())
 
+    if "shift" in group_by and "demo_hourly_plan" in snapshot.tables:
+        select_parts.append("(unixepoch(s.end_time) - unixepoch(s.start_time)) / 3600.0 AS hours_expected")
     select_parts.extend(
         [
             "COALESCE(SUM(pm.planned_qty), 0) AS planned_qty",

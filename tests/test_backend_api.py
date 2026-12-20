@@ -1,10 +1,173 @@
+import json
+
 from fastapi.testclient import TestClient
 import pytest
 
-from backend.llm.contracts import ToolContext
+from backend.llm.contracts import Checkpoint, Intent, ProviderReply, ToolCall, ToolContext
+from backend.llm.errors import TransportError
+from backend.llm.settings import LLMSettings
 from backend.main import create_app
 from backend.storage import SqliteResultStore
 from backend.tools.ports import StoredResultTable
+
+
+@pytest.mark.parametrize("online", [True, False])
+def test_agent_first_uses_native_tool_and_composes_answer_for_forecast(online):
+    class GigaChatStub:
+        calls = 0
+
+        def complete(self, request):
+            self.calls += 1
+            if not online:
+                raise TransportError("test")
+            phase = self.calls % 3
+            if phase == 1:
+                assert "mode" in request.output_schema["properties"]
+                prompt = json.loads(request.prompt)
+                if self.calls == 7:
+                    assert prompt["question"].startswith("Почему S-102")
+                    return ProviderReply(text='{"mode":"diagnose"}')
+                if self.calls > 1:
+                    assert "14:00" in prompt["dialogue_context"]
+                    return ProviderReply(text='{"mode":"clarify","question":"Укажи время среза"}')
+                return ProviderReply(text='{"mode":"report"}')
+            if phase == 2:
+                assert {"analyze_production", "search_docs", "get_production_metrics"} <= {
+                    tool.name for tool in request.tools
+                }
+                if self.calls == 8:
+                    call = ToolCall(name="investigate_shift", arguments={})
+                else:
+                    call = ToolCall(name="analyze_production", arguments={"analysis": "forecast"})
+            else:
+                assert "sections" in request.output_schema["properties"]
+                fact = json.loads(request.prompt)["facts"][0]
+                return ProviderReply(text=json.dumps({
+                    "sections": [{"kind": "summary", "fact_ids": [fact["fact_id"]]}],
+                }))
+            return ProviderReply(provider="gigachat", assistant={"role": "assistant"}, calls=(call,))
+
+        def close(self):
+            pass
+
+    provider = GigaChatStub()
+    settings = LLMSettings.from_env({
+        "LLM_PROVIDER": "gigachat", "GIGACHAT_CREDENTIALS": "test", "GIGACHAT_MODEL": "test",
+        "LLM_AGENT_FIRST": "true",
+    })
+    with TestClient(create_app(settings=settings, provider=provider, watch_interval=0)) as client:
+        headers = session(client)
+        question = {"question": "Прогноз выпуска S-102 до конца дневной смены на 14:00"}
+        report = client.post("/api/query", headers=headers, json=question).json()
+        if not online:
+            assert report["engine"] == "demo" and report["answer_source"] == "tool"
+            assert report["status"] == "ok" and "710 из 1000" in report["text"]
+            return
+        assert report["engine"] == "gigachat"
+        assert report["status"] == "ok" and report["answer_source"] == "model"
+        assert "**Результат**" in report["text"]
+        assert "710 из 1000" in report["text"]
+        assert report["trace"][0]["tool"] == "analyze_production"
+        assert report["publication"]["charts"][0]["title"] == "Выпуск к концу смены"
+        saved = client.post("/api/query", headers=headers, json={"question": "Теперь в Excel и Word"}).json()
+        assert saved["table_ids"] == report["table_ids"] and provider.calls == 3
+        follow = client.post("/api/query", headers=headers, json={"question": "А если темп составит 130 шт/ч?"}).json()
+        assert follow["status"] == "ok" and "740 шт." in follow["text"] and provider.calls == 6
+        assert "При заданном темпе дефицит 260 шт." in follow["text"]
+        assert follow["trace"][0]["arguments"]["as_of"] == "14:00"
+        period = {"question": "используй период среза с 10.11.2026 до 20.12.2026"}
+        invalid = client.post("/api/query", headers=headers, json=period).json()
+        assert invalid["status"] == "clarification" and not invalid["table_ids"]
+        assert "один день и один час среза" in invalid["text"] and provider.calls == 6
+        active = client.app.state.runtime.find_session(headers["X-Session-Token"])
+        active.checkpoint = Checkpoint(
+            context=active.context(), original_question="А если темп составит 130 шт/ч?",
+            intent=Intent(mode="clarify"), pending_question="Какой срез для заказов?",
+        )
+        investigation = {"question": "Почему S-102 отстал от плана в дневную смену 2026-12-11? "
+                                     "Проверь, объясняет ли простой весь недовыпуск."}
+        reply = client.post("/api/query", headers=headers, json=investigation).json()
+        assert reply["status"] == "ok" and reply["answer_source"] == "model"
+        assert reply["trace"][0]["tool"] == "investigate_shift"
+        assert all(chart["title"] != "Выпуск к концу смены" for chart in reply["publication"]["charts"])
+
+
+def test_agent_first_completes_compound_questions_and_recovers_known_calculations():
+    class UnavailableModel:
+        def complete(self, request):
+            raise TransportError("test")
+
+        def close(self):
+            pass
+
+    settings = LLMSettings.from_env({
+        "LLM_PROVIDER": "gigachat", "GIGACHAT_CREDENTIALS": "test", "GIGACHAT_MODEL": "test",
+        "LLM_AGENT_FIRST": "true",
+    })
+    with TestClient(create_app(settings=settings, provider=UnavailableModel(), watch_interval=0)) as client:
+        h = session(client)
+
+        def ask(question, status="ok"):
+            result = client.post("/api/query", headers=h, json={"question": question}).json()
+            assert result["status"] == status, result["text"]
+            return result
+
+        ranked = ask("Найди худшую дневную смену S-102 за последние пять смен. "
+                     "Сравни её с тремя сопоставимыми сменами и покажи, какой час я должен проверить первым.")
+        assert all(t in ranked["text"] for t in ("720 шт.", "960 шт.", "83,33 шт.", "11:00–12:00"))
+        assert {"get_production_metrics", "investigate_shift", "reconcile_losses"} <= {
+            step["tool"] for step in ranked["trace"]
+        }
+        ask("Проверь эффект ремонта R-17 через 10 смен за 2026-12-11", "clarification")
+        repair = ask("без фильтрации по сменам")
+        assert "5.8" in repair["text"] and "Улучшение исчезло" in repair["text"]
+        assert repair["trace"][0]["arguments"]["horizon"] == 10
+        assert repair["answer_source"] == "tool"
+
+        orders = ask("На 14:00 по заказам S-102 за 11 декабря сравни текущий план, склад, резервный станок "
+                     "и оба ресурса вместе. Как дешевле выполнить все сроки, сколько изделий нужно от каждого "
+                     "ресурса и сколько стоит подождать 30 минут?")
+        assert all(t in orders["text"] for t in ("15400 ₽", "1600 ₽", "120 шт.", "170 шт.", "минимум 20 шт."))
+        now = next(t for ref in orders["table_ids"] if (t := table(client, h, ref))["source_tool"] == "choices_now")
+        assert [row["total_cost"] for row in now["rows"]] == [15400, 16200, 20000, 34800]
+        h = session(client, "late")
+        late = ask("Мастер считает, что весь недовыпуск вызван простоем. Проверь его версию по порядку событий "
+                   "и разбивке брака. Какую альтернативу проверить первой?", "partial")
+        assert "калибровка — 96" in late["text"] and "после окна" in late["text"]
+        h = session(client, "missing")
+        missing = ask("На 14:00 оцени риск срыва заказов S-102. Как меняется оценка в зависимости от выпуска "
+                      "в пропущенный час?", "partial")
+        assert all(t in missing["text"] for t in ("70 до 520", "140 до 348", "115 шт/ч"))
+
+
+def test_model_composes_archive_analysis_and_export_reuses_it():
+    class Composer:
+        calls = 0
+
+        def complete(self, request):
+            self.calls += 1
+            facts = json.loads(request.prompt)["facts"]
+            return ProviderReply(text=json.dumps({
+                "sections": [{"kind": "summary", "fact_ids": [facts[0]["fact_id"]]}],
+            }))
+
+        def close(self):
+            pass
+
+    settings = LLMSettings.from_env({
+        "LLM_PROVIDER": "gigachat", "GIGACHAT_CREDENTIALS": "test",
+        "GIGACHAT_MODEL": "test", "LLM_AGENT_FIRST": "true",
+    })
+    model = Composer()
+    with TestClient(create_app(settings=settings, provider=model, watch_interval=0)) as client:
+        headers = session(client)
+        query = "/api/query"
+        report = client.post(query, headers=headers, json={"question": "Найди похожие проблемы и меры"}).json()
+        assert report["status"] == "ok" and report["engine"] == "gigachat" and report["answer_source"] == "model"
+        assert "M-01" in report["text"] and report["publication"]["charts"]
+        exported = client.post(query, headers=headers, json={"question": "Теперь в Excel и Word"}).json()
+        assert model.calls == 1 and exported["table_ids"] == report["table_ids"]
+        assert exported["publication"]["formats"] == ["xlsx", "docx"]
 
 
 @pytest.fixture
@@ -140,6 +303,52 @@ def test_followup_last_five_shifts_and_table_isolation(api):
     followup = api.post("/api/query", headers=headers, json={"question": "Только ночные"}).json()
     hours, = results_from(api, headers, followup, "get_shift_hours")
     assert hours["period"] == "2026-12-10 Ночь"
+
+
+def test_recent_shifts_report_uses_the_requested_period_with_gigachat_configured():
+    class UnavailableProvider:
+        def complete(self, request):
+            pytest.fail("Запрос известных производственных показателей не требует вызова модели")
+
+        def close(self):
+            pass
+
+    settings = LLMSettings.from_env({"LLM_PROVIDER": "gigachat", "GIGACHAT_CREDENTIALS": "test", "LLM_MODEL": "test"})
+    with TestClient(create_app(settings=settings, provider=UnavailableProvider())) as api:
+        headers = session(api)
+        investigate(api, headers, recovery_minutes=60)
+        report = api.post("/api/query", headers=headers, json={
+            "question": "Покажи, где выпуск сильно отстаёт от плана и какой там процент брака за последние 5 смен",
+        }).json()
+        assert report["status"] == "ok", report
+        assert len(report["trace"]) == 1
+        assert "-28 %" in report["text"]
+        assert "1,64 %" in report["text"]
+        detail, = results_from(api, headers, report, "get_production_metrics")
+        rows = detail["rows"]
+        assert len(rows) == 15
+        assert {r["machine_code"] for r in rows} == {"S-102", "S-103", "S-104"}
+        assert {r["shift_name"] for r in rows} == {
+            "2026-12-11 День", "2026-12-11 Ночь", "2026-12-10 День", "2026-12-10 Ночь", "2026-12-09 День",
+        }
+        assert rows[0]["shift_name"] == "2026-12-11 День"
+        assert rows[0]["actual_qty"] == 720 and rows[0]["planned_qty"] == 1000
+
+        followup = api.post("/api/query", headers=headers, json={"question": "Только ночные смены"}).json()
+        assert followup["status"] == "ok", followup
+        detail, = results_from(api, headers, followup, "get_production_metrics")
+        assert len(detail["rows"]) == 15
+        assert all(r["shift_name"].endswith("Ночь") for r in detail["rows"])
+
+
+def test_recent_shifts_report_discloses_missing_hours_and_excludes_incomplete_shift_from_comparison(api):
+    headers = session(api, "missing")
+    report = api.post("/api/query", headers=headers, json={
+        "question": "Покажи выпуск за последние 5 смен",
+    }).json()
+    assert report["status"] == "partial"
+    assert "-4 %" in report["text"]
+    assert any("2026-12-11 День" in note and "7 из 8" in note for note in report["notes"])
 
 
 def test_invalid_or_empty_requests_have_distinct_status(api):

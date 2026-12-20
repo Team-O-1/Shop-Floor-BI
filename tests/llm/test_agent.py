@@ -100,7 +100,8 @@ def test_rejects_forbidden_tool_arguments_before_execution():
 
     assert result.status == "ok"
     assert [call.arguments for call in gateway.calls] == [{"machine": "S-102"}]
-    assert provider.requests[2].feedback
+    assert "$.machine" in provider.requests[2].feedback
+    assert "S-102" in provider.requests[2].feedback
 
 
 def test_checkpoint_resumes_with_existing_observations():
@@ -213,9 +214,22 @@ def test_step_limit_preserves_facts_and_tool_trace():
         result = module.agent.run(AgentInput(question="Покажи выпуск", context=CONTEXT))
 
     assert result.status == "partial"
-    assert result.text == "Достигнут лимит шагов анализа.\n\n- Выпуск — 42 шт."
+    assert result.text == "Удалось подтвердить следующие данные. Полный ответ пока недоступен.\n\n- Выпуск — 42 шт."
     assert result.trace[0].result_id == "shift-output"
     assert len(provider.requests) == 2
+
+
+def test_repeated_tool_selection_stops_without_spending_entire_step_budget():
+    provider = ScriptedProvider((REPORT, *(ProviderReply(text=READ) for _ in range(4))))
+    gateway = OutputGateway()
+    with build_llm_module(LLMSettings.from_env({}), gateway, logger=logging.getLogger(__name__),
+                          provider=provider) as module:
+        result = module.agent.run(AgentInput(question="Покажи выпуск", context=CONTEXT))
+
+    assert result.status == "partial"
+    assert result.text.endswith("- Выпуск — 42 шт.")
+    assert len(gateway.calls) == 1
+    assert len(provider.requests) == 5
 
 
 def test_deadline_preserves_tool_result_received_after_deadline(monkeypatch):

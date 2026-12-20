@@ -19,6 +19,7 @@ class LLMModule:
     agent: ToolCallingAgent
     intent_parser: IntentParser
     sql_generator: SqlGenerator
+    composer: AnswerComposer
     _provider: LLMProvider
 
     def close(self) -> None:
@@ -31,29 +32,33 @@ class LLMModule:
         self.close()
 
 
+def build_provider(settings: LLMSettings, logger: Logger) -> LLMProvider:
+    if settings.provider == "gigachat" and settings.gigachat:
+        return GigaChatProvider(settings.gigachat, settings.request_timeout, logger)
+    if settings.provider == "ollama" and settings.ollama:
+        return OllamaProvider(settings.ollama, settings.request_timeout, logger)
+    raise ValueError("Invalid LLM provider configuration")
+
+
 def build_llm_module(settings: LLMSettings, tool_gateway: ToolGateway, *, logger: Logger,
                      provider: LLMProvider | None = None,
                      terminal_tools: frozenset[str] = frozenset()) -> LLMModule:
     logger.info(f"[LLM]: Настройка провайдера {settings.provider}")
     if provider is None:
-        if settings.provider == "gigachat" and settings.gigachat:
-            provider = GigaChatProvider(settings.gigachat, settings.request_timeout, logger)
-        elif settings.provider == "ollama" and settings.ollama:
-            provider = OllamaProvider(settings.ollama, settings.request_timeout, logger)
-        else:
-            raise ValueError("Invalid LLM provider configuration")
+        provider = build_provider(settings, logger)
 
     client = LLMClient(provider, logger)
     context = ContextBuilder(settings.limits.max_context_chars)
     parser = IntentParser(client, logger)
+    composer = AnswerComposer(client, context)
     selector_class = (NativeActionSelector if settings.tool_mode == "native" else StructuredActionSelector)
     agent = ToolCallingAgent(
         parser=parser,
         selector=selector_class(client, context),
-        composer=AnswerComposer(client, context),
+        composer=composer,
         gateway=tool_gateway,
         limits=settings.limits,
         logger=logger,
         terminal_tools=terminal_tools,
     )
-    return LLMModule(agent, parser, SqlGenerator(client, logger), provider)
+    return LLMModule(agent, parser, SqlGenerator(client, logger), composer, provider)

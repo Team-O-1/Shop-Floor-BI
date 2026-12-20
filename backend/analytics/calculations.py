@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from datetime import datetime
 from decimal import Decimal
 from math import ceil, floor
 from statistics import mean
@@ -10,6 +9,7 @@ from statistics import mean
 from pydantic import JsonValue
 
 from backend.llm.contracts import ToolContext
+from backend.analytics.shifts.time_windows import covered_seconds, local
 from backend.tools.base import ToolValidationError
 from backend.tools.ports import AnalyticsMetricItem, AnalyticsOutput, StoredResultTable
 
@@ -28,6 +28,23 @@ def number(row: Mapping[str, JsonValue], column: str) -> int | float | None:
 def sum_column(rows: Sequence[Row], column: str) -> int | float | None:
     values = [number(row, column) for row in rows]
     return sum(value for value in values if value is not None) if all(v is not None for v in values) else None
+
+
+def aggregate_metric(rows: Sequence[Row], metric: str) -> int | float | None:
+    if not rows:
+        return None
+    if not metric.endswith("_pct") or len(rows) == 1:
+        return sum_column(rows, metric)
+    actual = sum_column(rows, "actual_qty")
+    if actual is None:
+        return None
+    if metric == "defect_rate_pct":
+        defects = sum_column(rows, "defect_qty")
+        return percent(defects, actual + defects) if defects is not None else None
+    if metric == "plan_deviation_pct":
+        plan = sum_column(rows, "planned_qty")
+        return percent(actual - plan, plan) if plan is not None else None
+    return None
 
 
 def groups(table: StoredResultTable, columns: Sequence[str]) -> dict[tuple[JsonValue, ...], list[Row]]:
@@ -98,6 +115,9 @@ class ShopFloorCalculations:
                     row[operation] = percent(a, b) if operation == "share" else round(a / b, 6)
             else:
                 for column in columns:
+                    if column.endswith("_pct") and operation in {"avg", "sum", "summary"}:
+                        row[column] = aggregate_metric(rows, column)
+                        continue
                     values = [number(item, column) for item in rows]
                     row[column] = reducers[operation](values) if all(v is not None for v in values) else None
                 if operation == "summary" and {"planned_qty", "actual_qty"} <= row.keys():
@@ -124,20 +144,19 @@ class ShopFloorCalculations:
         undefined = False
         for key in dict.fromkeys((*before, *after)):
             for metric in metrics:
-                previous = sum_column(before[key], metric) if key in before else None
-                value = sum_column(after[key], metric) if key in after else None
+                previous = aggregate_metric(before.get(key, []), metric)
+                value = aggregate_metric(after.get(key, []), metric)
                 delta = value - previous if None not in (previous, value) else None
                 percentage_metric = metric.endswith("_pct")
                 if percentage_metric:
-                    previous = previous if len(before.get(key, ())) == 1 else None
-                    value = value if len(after.get(key, ())) == 1 else None
                     delta = round(value - previous, 2) if None not in (value, previous) else None
                 relative = None if percentage_metric or delta is None else percent(delta, previous)
                 undefined |= delta is None or (not percentage_metric and relative is None)
+                unit = "шт" if metric.endswith("_qty") else "мин" if metric.endswith("_min") else "ед. метрики"
                 rows.append({
                     **dict(zip(dimensions, key)), "metric": metric,
                     "baseline": previous, "current": value,
-                    "delta": delta, "delta_unit": "п.п." if percentage_metric else "ед. метрики",
+                    "delta": delta, "delta_unit": "п.п." if percentage_metric else unit,
                     "relative_change_pct": relative,
                 })
         if rows and all(str(row["metric"]).endswith("_pct") for row in rows):
@@ -221,28 +240,31 @@ class ShopFloorCalculations:
             values["finding"] = "За смену в журнале нет зарегистрированных простоев."
             return True
 
-        def overlap(event: Row) -> float:
-            event_end = event.get("ended_at")
-            if not event_end:
-                return 0
-            return max(0, (
-                min(datetime.fromisoformat(stop), datetime.fromisoformat(event_end)) -
-                max(datetime.fromisoformat(start), datetime.fromisoformat(event["started_at"]))
-            ).total_seconds() / 60)
-
-        event = max(events.rows, key=overlap)
-        minutes = overlap(event)
+        try:
+            intervals = [(local(row["started_at"]), local(row["ended_at"])) for row in events.rows]
+            if any(end <= begin for begin, end in intervals):
+                raise ValueError
+        except (ValueError, TypeError, KeyError):
+            values["finding"] = "Уточните начало и конец незакрытых или противоречивых остановок."
+            return False
+        left, right = local(start), local(stop)
+        best = max(range(len(intervals)), key=lambda i: covered_seconds(left, right, [intervals[i]]))
+        event = events.rows[best]
+        minutes = round(covered_seconds(left, right, intervals) / 60, 2)
         values.update(event_id=event["event_id"], overlap_min=minutes)
         sources.append(f"downtime_events:{event['event_id']}")
         if minutes:
             values["finding"] = "Простой пересекается с окном максимального недовыпуска."
+            if min(a for a, _ in intervals) > left:
+                values["finding"] += (" Окно начинается раньше первой остановки. "
+                                      "Для точного порядка внутри часа нужны отметки циклов.")
             if event.get("inspection_doc_id"):
                 sources.append(str(event["inspection_doc_id"]))
                 values["inspection"] = event["incident_notes"]
             return True
 
         values["finding"] = (
-            "Зарегистрированный простой начался после окна недовыпуска." if event["started_at"] >= stop else
+            "Зарегистрированный простой начался после окна недовыпуска." if all(a >= right for a, _ in intervals) else
             "Для этого события нет подтверждённого пересечения с окном недовыпуска."
         )
         quality = next((table for table in tables if table.source_tool == "get_window_quality"), None)
@@ -299,6 +321,8 @@ class ShopFloorCalculations:
             ceil(Decimal(str(cost)) / Decimal(str(margin)))
             if margin is not None and margin > 0 and cost is not None else None
         )
+        if cost == 0 and margin == 0:
+            break_even = 0
         values = {
             "requested_minutes": requested, "available_minutes": available, "recovered_minutes": minutes,
             **inputs, "potential_qty": potential, "shipped_qty": shipped, "limiting_factor": limiting,
